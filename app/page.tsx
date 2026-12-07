@@ -21,7 +21,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { TaskBoard } from "@/components/TaskBoard";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { NotificationBanner } from "@/components/NotificationBanner";
-import { ArrowUp, Moon, Sun, PlusCircle, SlidersHorizontal, X, LayoutDashboard } from "lucide-react";
+import { ArrowUp, Moon, Sun, PlusCircle, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import Image from "next/image";
@@ -50,7 +50,6 @@ export default function HomePage() {
   const [isMounted, setIsMounted] = useState<boolean>(false);
   const [showBackToTop, setShowBackToTop] = useState<boolean>(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
-  const [mobileTab, setMobileTab] = useState<"FILTER" | "DASHBOARD">("FILTER");
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState<boolean>(false);
 
   // Tự động mở Modal Thông Báo & Nhắc Việc 1 lần khi vừa vào Web
@@ -144,7 +143,6 @@ export default function HomePage() {
 
   const effectiveRole = impersonatedRole || currentUser.role;
   const canCreateTask = effectiveRole === "QC" || effectiveRole === "ADMIN";
-  const hasDashboard = effectiveRole === "ADMIN";
 
   let roleLabel = "Nội Dung";
   let roleBadgeClass = "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800";
@@ -293,45 +291,9 @@ export default function HomePage() {
               </Button>
             </div>
 
-            {/* Sub-tabs trong Drawer nếu là QC/Admin (Cho phép chuyển qua lại giữa Bộ Lọc và Dashboard) */}
-            {hasDashboard && (
-              <div className="px-4 pt-3 flex gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <button
-                  onClick={() => setMobileTab("FILTER")}
-                  aria-label="Chuyển sang tab Bộ Lọc & Nhân Sự"
-                  className={`flex-1 py-1.5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
-                    mobileTab === "FILTER"
-                      ? "bg-slate-900 dark:bg-blue-600 text-white shadow-xs"
-                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                  }`}
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>Bộ Lọc & Nhân Sự</span>
-                </button>
-                <button
-                  onClick={() => setMobileTab("DASHBOARD")}
-                  aria-label="Chuyển sang tab Thống Kê KPI"
-                  className={`flex-1 py-1.5 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
-                    mobileTab === "DASHBOARD"
-                      ? "bg-slate-900 dark:bg-blue-600 text-white shadow-xs"
-                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                  }`}
-                >
-                  <LayoutDashboard className="w-3.5 h-3.5" />
-                  <span>Thống Kê KPI</span>
-                </button>
-              </div>
-            )}
-
             {/* Body Drawer Cuộn Riêng Biệt */}
             <div className="flex-1 overflow-y-auto overscroll-contain">
-              {mobileTab === "FILTER" || !hasDashboard ? (
-                <Sidebar inDrawer onCloseDrawer={() => setIsMobileDrawerOpen(false)} />
-              ) : (
-                <div className="p-3 space-y-4">
-                  {effectiveRole === "ADMIN" && <AdminDashboard />}
-                </div>
-              )}
+              <Sidebar inDrawer onCloseDrawer={() => setIsMobileDrawerOpen(false)} />
             </div>
           </div>
         </div>
@@ -348,34 +310,38 @@ export default function HomePage() {
           className="flex-1 flex flex-col gap-3 sm:gap-4 min-w-0 w-full max-w-full lg:h-full lg:overflow-y-auto no-scrollbar scrollbar-none pr-0 pb-10"
           aria-label="Nội dung chính"
         >
-          {/* Thanh Chuyển Đổi Tab Chế Độ Dành Riêng Cho Admin (2 trong 1) */}
+          {/* Thanh Chuyển Đổi Tab Chế Độ Dành Riêng Cho Admin (2 trong 1) + Nút Bảng Tính Lương ND */}
           {effectiveRole === "ADMIN" && (
-            <div className="bg-white dark:bg-slate-900 p-1.5 sm:p-2 rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={() => setAdminActiveTab("TASKS")}
-                className={`flex-1 flex items-center justify-center gap-2 py-2.5 sm:py-3 px-3 rounded-xl sm:rounded-2xl font-black text-xs sm:text-sm transition-all ${
-                  adminActiveTab === "TASKS"
-                    ? "bg-slate-900 dark:bg-blue-600 text-white shadow-md"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                }`}
-              >
-                <FileCheck className="w-4 h-4" />
-                <span>Quản Lý Bắt Lỗi & Phản Hồi</span>
-              </button>
+            <div className="bg-white dark:bg-slate-900 p-1.5 sm:p-2 rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 sm:gap-2">
+              <div className="flex-1 flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setAdminActiveTab("TASKS")}
+                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 sm:py-3 px-3 rounded-xl sm:rounded-2xl font-black text-xs sm:text-sm transition-all ${
+                    adminActiveTab === "TASKS"
+                      ? "bg-slate-900 dark:bg-blue-600 text-white shadow-md"
+                      : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  <FileCheck className="w-4 h-4" />
+                  <span>Quản Lý Bắt Lỗi & Phản Hồi</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setAdminActiveTab("ASSIGNMENT_REPORT")}
-                className={`flex-1 flex items-center justify-center gap-2 py-2.5 sm:py-3 px-3 rounded-xl sm:rounded-2xl font-black text-xs sm:text-sm transition-all ${
-                  adminActiveTab === "ASSIGNMENT_REPORT"
-                    ? "bg-blue-600 text-white shadow-md shadow-blue-500/20"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                }`}
-              >
-                <Layers className="w-4 h-4" />
-                <span>Báo Cáo Tổng Số Câu QC</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminActiveTab("ASSIGNMENT_REPORT")}
+                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 sm:py-3 px-3 rounded-xl sm:rounded-2xl font-black text-xs sm:text-sm transition-all ${
+                    adminActiveTab === "ASSIGNMENT_REPORT"
+                      ? "bg-blue-600 text-white shadow-md shadow-blue-500/20"
+                      : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  <Layers className="w-4 h-4" />
+                  <span>Báo Cáo Tổng Số Câu QC</span>
+                </button>
+              </div>
+
+              <AdminDashboard />
             </div>
           )}
 
@@ -383,15 +349,7 @@ export default function HomePage() {
           {effectiveRole === "ADMIN" && adminActiveTab === "ASSIGNMENT_REPORT" ? (
             <AssignmentDashboard />
           ) : (
-            <>
-              {/* Admin Dashboard: Thống kê & Biểu đồ toàn diện (Hiện mượt mà trên cả Mobile, Tablet, Desktop) */}
-              {effectiveRole === "ADMIN" && (
-                <AdminDashboard />
-              )}
-
-              {/* Task Board: Danh sách đề và các Tabs (Trên mobile xuất hiện ngay đầu tiên cực kỳ trực quan) */}
-              <TaskBoard onOpenDetails={(task) => setEditingTask(task)} />
-            </>
+            <TaskBoard onOpenDetails={(task) => setEditingTask(task)} />
           )}
         </main>
       </div>
