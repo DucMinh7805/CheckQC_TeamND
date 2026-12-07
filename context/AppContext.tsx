@@ -148,9 +148,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   useEffect(() => {
     try {
       const savedAuth = localStorage.getItem("qc_auth");
+      let parsedUserName = "";
       if (savedAuth) {
         const user = JSON.parse(savedAuth);
-        if (user && user.name) setCurrentUser(user);
+        if (user && user.name) {
+          setCurrentUser(user);
+          parsedUserName = user.name;
+        }
       }
       const cachedUsers = localStorage.getItem("qc_users_cache");
       if (cachedUsers) {
@@ -172,8 +176,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           const parsed = JSON.parse(cachedMonthly);
           if (parsed && typeof parsed === "object") {
             setMonthlyAssignments(parsed);
-            const mKeys = Object.keys(parsed);
-            if (mKeys.length > 0) setSelectedAssignmentMonthState(mKeys[0]);
+            const mKeys = sortMonthsChronological(Object.keys(parsed));
+            const savedAssignMonth =
+              (parsedUserName ? localStorage.getItem(`qc_selected_assignment_month_${parsedUserName}`) : null) ||
+              localStorage.getItem("qc_selected_assignment_month");
+            if (savedAssignMonth && mKeys.includes(savedAssignMonth)) {
+              setSelectedAssignmentMonthState(savedAssignMonth);
+            } else if (mKeys.length > 0) {
+              setSelectedAssignmentMonthState(mKeys[0]);
+            }
           }
         } catch (e) {}
       }
@@ -184,7 +195,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           if (parsed && typeof parsed === "object") setAppConfig(parsed);
         } catch (e) {}
       }
-      const savedMonth = localStorage.getItem("qc_selected_month");
+      const savedMonth =
+        (parsedUserName ? localStorage.getItem(`qc_selected_month_${parsedUserName}`) : null) ||
+        localStorage.getItem("qc_selected_month");
       if (savedMonth) {
         setSelectedMonthState(savedMonth);
       }
@@ -270,6 +283,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           if (userSavedMonth) {
             setSelectedMonthState(userSavedMonth);
           }
+          const userSavedAssignMonth = localStorage.getItem(`qc_selected_assignment_month_${user.name}`);
+          if (userSavedAssignMonth) {
+            setSelectedAssignmentMonthState(userSavedAssignMonth);
+          }
         } catch (e) {}
         return { success: true };
       }
@@ -319,11 +336,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             localStorage.setItem("qc_monthly_assignments_cache", JSON.stringify(json.monthly_assignments));
           } catch (e) {}
 
-          const mList = Object.keys(json.monthly_assignments);
+          const mList = sortMonthsChronological(Object.keys(json.monthly_assignments));
           if (mList.length > 0) {
+            const savedAssignMonth =
+              (currentUser?.name ? localStorage.getItem(`qc_selected_assignment_month_${currentUser.name}`) : null) ||
+              localStorage.getItem("qc_selected_assignment_month");
             setSelectedAssignmentMonthState((prev) => {
               if (prev && mList.includes(prev)) return prev;
-              return mList[0];
+              if (savedAssignMonth && mList.includes(savedAssignMonth)) return savedAssignMonth;
+              return mList[0]; // Luôn mặc định tháng mới nhất nếu chưa có tháng lưu
             });
           }
         }
@@ -344,26 +365,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           } catch (e) {}
         }
 
-        const rawMonths = Array.from(
-          new Set(
-            validData
-              .map((t) =>
-                normalizeMonthStr(getVal(t, "ID/ tháng") || getVal(t, "ID/tháng"))
-              )
-              .filter(Boolean)
-          )
-        );
-
-        const months = sortMonthsChronological(rawMonths);
+        const rawMonthsSheet1 = validData
+          .map((t) => normalizeMonthStr(getVal(t, "ID/ tháng") || getVal(t, "ID/tháng")))
+          .filter(Boolean);
+        const rawMonthsSheet2 =
+          json.monthly_assignments && typeof json.monthly_assignments === "object"
+            ? Object.keys(json.monthly_assignments).map((tab) => normalizeMonthStr(tab)).filter(Boolean)
+            : [];
+        const months = sortMonthsChronological(Array.from(new Set([...rawMonthsSheet1, ...rawMonthsSheet2])));
 
         const userSpecificMonth = currentUser?.name ? localStorage.getItem(`qc_selected_month_${currentUser.name}`) : null;
         const savedMonth = userSpecificMonth || localStorage.getItem("qc_selected_month");
-        if (savedMonth) {
-          if (savedMonth === "ALL" || months.includes(savedMonth)) {
-            setSelectedMonthState(savedMonth);
-          }
+        if (savedMonth && (savedMonth === "ALL" || months.includes(savedMonth))) {
+          setSelectedMonthState(savedMonth);
         } else if (months.length > 0) {
-          setSelectedMonthState(months[0]);
+          setSelectedMonthState(months[0]); // Mặc định tháng mới nhất
         }
       }
     } catch (e: any) {
@@ -711,7 +727,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const availableAssignmentMonths = useMemo(() => {
     if (!monthlyAssignments) return [];
-    return Object.keys(monthlyAssignments);
+    return sortMonthsChronological(Object.keys(monthlyAssignments));
   }, [monthlyAssignments]);
 
   const selectedAssignmentMonth = useMemo(() => {
@@ -721,9 +737,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return availableAssignmentMonths[0] || "";
   }, [selectedAssignmentMonthState, availableAssignmentMonths]);
 
-  const setSelectedAssignmentMonth = useCallback((month: string) => {
-    setSelectedAssignmentMonthState(month);
-  }, []);
+  const setSelectedAssignmentMonth = useCallback(
+    (month: string) => {
+      setSelectedAssignmentMonthState(month);
+      try {
+        localStorage.setItem("qc_selected_assignment_month", month);
+        if (currentUser?.name) {
+          localStorage.setItem(`qc_selected_assignment_month_${currentUser.name}`, month);
+        }
+      } catch (e) {}
+    },
+    [currentUser]
+  );
 
   // QC Question Stats & Team Question Totals
   const { qcQuestionStats, teamQuestionTotals } = useMemo(() => {

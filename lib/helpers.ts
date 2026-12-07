@@ -1,4 +1,4 @@
-import { TaskItem, StatusObj, StatusCode } from "@/types";
+import { TaskItem, StatusObj, StatusCode, MonthlyAssignmentsMap } from "@/types";
 
 export const cleanStr = (val: any): string => {
   if (val === null || val === undefined) return "";
@@ -650,15 +650,15 @@ export const isPending3Days = (item: TaskItem): boolean => {
   return false;
 };
 
-// Phân tích định dạng ID/Tháng (e.g. "8/2026", "11/2026") thành số để sắp xếp thời gian chính xác
+// Phân tích định dạng ID/Tháng (e.g. "8/2026", "11.1/2026", "12/2026") thành số để sắp xếp mới nhất lên đầu
 export const parseMonthYear = (str: string): number => {
   if (!str) return 0;
   const norm = normalizeMonthStr(str);
-  const parts = norm.split('/');
+  const parts = norm.split("/");
   if (parts.length === 2) {
-    const m = parseInt(parts[0], 10) || 0;
+    const m = parseFloat(parts[0]) || 0;
     const y = parseInt(parts[1], 10) || 0;
-    return y * 100 + m; // e.g. 11/2026 -> 202611, 10/2026 -> 202610, 9/2026 -> 202609, 8/2026 -> 202608
+    return y * 1000 + Math.round(m * 10); // VD: 12/2026 -> 2026120, 11.1/2026 -> 2026111, 11/2026 -> 2026110
   }
   return 0;
 };
@@ -666,6 +666,76 @@ export const parseMonthYear = (str: string): number => {
 // Sắp xếp mảng tháng theo thứ tự thời gian mới nhất lên đầu
 export const sortMonthsChronological = (months: string[]): string[] => {
   return [...months].sort((a, b) => parseMonthYear(b) - parseMonthYear(a));
+};
+
+// Quy đổi tháng phụ (9.1/2026 -> 9/2026) về tháng chính của Sheet ND
+export const stripSubMonth = (monthStr: string): string => {
+  const norm = normalizeMonthStr(monthStr);
+  return norm.replace(/^(\d{1,2})\.1\//, "$1/");
+};
+
+// Dò ngược đề từ Sheet QC về đúng tab tháng gốc trên Sheet ND (ưu tiên Người làm + Link SP -> Link SP -> Người làm + Tên đề -> Tên đề -> fallback ID/tháng)
+export const createNdMonthResolver = (monthlyAssignments: MonthlyAssignmentsMap | null | undefined) => {
+  const normText = (val: unknown) =>
+    cleanStr(val)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/\s+/g, " ");
+  const normUrl = (val: unknown) => cleanStr(val).toLowerCase().replace(/\s+/g, "").replace(/\/+$/, "");
+
+  const byWorkerLinkSp = new Map<string, string>();
+  const byLinkSp = new Map<string, string>();
+  const byWorkerTitle = new Map<string, string>();
+  const byTitle = new Map<string, string | null>();
+
+  if (monthlyAssignments && typeof monthlyAssignments === "object") {
+    Object.entries(monthlyAssignments).forEach(([tabName, tasksArr]) => {
+      if (!Array.isArray(tasksArr)) return;
+      const ndMonth = stripSubMonth(tabName);
+      if (!ndMonth) return;
+
+      tasksArr.forEach((t) => {
+        const sp = normUrl(t.link_sp);
+        const title = normText(t.task_title);
+        const worker = normText(t.worker_name);
+
+        if (worker && sp && !byWorkerLinkSp.has(`${worker}::${sp}`)) {
+          byWorkerLinkSp.set(`${worker}::${sp}`, ndMonth);
+        }
+        if (sp && !byLinkSp.has(sp)) {
+          byLinkSp.set(sp, ndMonth);
+        }
+        if (worker && title && !byWorkerTitle.has(`${worker}::${title}`)) {
+          byWorkerTitle.set(`${worker}::${title}`, ndMonth);
+        }
+        if (title) {
+          if (!byTitle.has(title)) byTitle.set(title, ndMonth);
+          else if (byTitle.get(title) !== ndMonth) byTitle.set(title, null);
+        }
+      });
+    });
+  }
+
+  return (task: TaskItem): string => {
+    const sp = normUrl(getVal(task, "Link sản phẩm"));
+    const title = normText(getVal(task, "Tên đề"));
+    const worker = normText(getVal(task, "Ai làm"));
+
+    if (worker && sp && byWorkerLinkSp.has(`${worker}::${sp}`)) {
+      return byWorkerLinkSp.get(`${worker}::${sp}`)!;
+    }
+    if (sp && byLinkSp.has(sp)) {
+      return byLinkSp.get(sp)!;
+    }
+    if (worker && title && byWorkerTitle.has(`${worker}::${title}`)) {
+      return byWorkerTitle.get(`${worker}::${title}`)!;
+    }
+    if (title && byTitle.get(title)) {
+      return byTitle.get(title)!;
+    }
+    return stripSubMonth(getVal(task, "ID/ tháng") || getVal(task, "ID/tháng"));
+  };
 };
 
 export const exportTasksToCSV = (tasks: TaskItem[], selectedMonth: string) => {

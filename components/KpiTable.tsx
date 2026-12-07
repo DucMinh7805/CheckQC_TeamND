@@ -7,10 +7,10 @@
  * ============================================================================
  */
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useApp } from "@/context/AppContext";
 import { User, MonthlyAssignmentItem } from "@/types";
-import { classifyNdWork, cleanStr, normalizeMonthStr } from "@/lib/helpers";
+import { classifyNdWork, cleanStr, normalizeMonthStr, sortMonthsChronological } from "@/lib/helpers";
 import {
   Calendar,
   MoveHorizontal,
@@ -32,24 +32,70 @@ const DEFAULT_RATES: NdRates = {
 };
 
 export const KpiTable: React.FC = () => {
-  const { monthlyAssignments, listUsers, loadData, isLoading, appConfig, saveConfigToServer, selectedMonth } = useApp();
+  const { currentUser, monthlyAssignments, listUsers, loadData, isLoading, appConfig, saveConfigToServer, selectedMonth } = useApp();
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
   const availableMonths = useMemo(() => {
-    return Object.keys(monthlyAssignments || {});
+    return sortMonthsChronological(Object.keys(monthlyAssignments || {}));
   }, [monthlyAssignments]);
 
-  // Mỗi lần mở bảng, ưu tiên tháng đang lọc ở dashboard. Người dùng vẫn có thể
-  // đổi tháng ngay trong bảng mà không bị đồng bộ nền tự động đổi lại.
-  const [selectedKpiMonth, setSelectedKpiMonth] = useState<string>(
-    selectedMonth || availableMonths[0] || "ALL"
-  );
+  const kpiMonthStorageKey = useMemo(() => {
+    return currentUser?.name
+      ? `qc_kpi_selected_month_${cleanStr(currentUser.name)}`
+      : "qc_kpi_selected_month";
+  }, [currentUser?.name]);
 
-  // KpiTable luôn được mount cùng dashboard. Khi dữ liệu/tháng dashboard vừa
-  // tải xong, phải nhận tháng đó thay vì giữ lại tháng mặc định đầu tiên.
+  // Khởi tạo từ tháng đã xem gần nhất trong localStorage, nếu chưa có thì ưu tiên tháng dashboard hoặc tháng mới nhất
+  const [selectedKpiMonth, setSelectedKpiMonth] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem("qc_kpi_selected_month");
+      if (saved) return saved;
+    } catch (e) {}
+    return selectedMonth || availableMonths[0] || "ALL";
+  });
+
+  const handleKpiMonthChange = (newMonth: string) => {
+    setSelectedKpiMonth(newMonth);
+    try {
+      localStorage.setItem("qc_kpi_selected_month", newMonth);
+      localStorage.setItem(kpiMonthStorageKey, newMonth);
+    } catch (e) {}
+  };
+
+  // Khôi phục lựa chọn riêng theo tài khoản khi availableMonths tải xong, và đồng bộ khi người dùng đổi tháng trên thanh lọc chính
+  const prevDashboardMonthRef = useRef<string>(selectedMonth);
+  const hasInitializedRef = useRef<boolean>(false);
+
   useEffect(() => {
-    if (selectedMonth) setSelectedKpiMonth(selectedMonth);
-  }, [selectedMonth]);
+    if (!hasInitializedRef.current && availableMonths.length > 0) {
+      hasInitializedRef.current = true;
+      let saved: string | null = null;
+      try {
+        saved = localStorage.getItem(kpiMonthStorageKey) || localStorage.getItem("qc_kpi_selected_month");
+      } catch (e) {}
+      if (saved && (saved === "ALL" || availableMonths.includes(saved))) {
+        setSelectedKpiMonth(saved);
+        return;
+      }
+      const matchedFromDash = availableMonths.find(
+        (m) => normalizeMonthStr(m) === normalizeMonthStr(selectedMonth)
+      );
+      setSelectedKpiMonth(matchedFromDash || (selectedMonth === "ALL" ? "ALL" : availableMonths[0]));
+      return;
+    }
+
+    if (prevDashboardMonthRef.current !== selectedMonth) {
+      prevDashboardMonthRef.current = selectedMonth;
+      if (selectedMonth === "ALL") {
+        setSelectedKpiMonth("ALL");
+      } else {
+        const matched = availableMonths.find(
+          (m) => normalizeMonthStr(m) === normalizeMonthStr(selectedMonth)
+        );
+        if (matched) setSelectedKpiMonth(matched);
+      }
+    }
+  }, [selectedMonth, availableMonths, kpiMonthStorageKey]);
 
   const [sortField, setSortField] = useState<NdSortField | null>(null);
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
@@ -274,7 +320,7 @@ export const KpiTable: React.FC = () => {
               <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 ml-2.5 flex-shrink-0" />
               <Select
                 value={selectedKpiMonth}
-                onValueChange={(val) => val && setSelectedKpiMonth(val)}
+                onValueChange={(val) => val && handleKpiMonthChange(val)}
               >
                 <SelectTrigger className="border-none bg-transparent shadow-none font-black text-xs sm:text-sm h-8 min-w-[145px] focus:ring-0">
                   <span className="truncate">

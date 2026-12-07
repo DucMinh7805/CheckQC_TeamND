@@ -15,6 +15,7 @@ import {
   getQcTaskIdentity,
   getVal,
   normalizeMonthStr,
+  sortMonthsChronological,
   sumTaskQcErrors,
   exportQcSalaryStatsToCSV,
   isTaskInQcSalaryMonth,
@@ -41,6 +42,7 @@ export const QcSalaryModal: React.FC<QcSalaryModalProps> = ({
   onOpenChange,
 }) => {
   const {
+    currentUser,
     monthlyAssignments,
     listUsers,
     appData,
@@ -83,11 +85,50 @@ export const QcSalaryModal: React.FC<QcSalaryModalProps> = ({
     }
   }, [appConfig]);
 
+  // Kỳ phụ như 8.1/2026 vẫn hiển thị để đối chiếu đề tồn; cùng dữ liệu đó
+  // được helper cộng vào lương tháng kế tiếp. Sắp xếp tháng mới nhất lên trên cùng.
+  const allAvailableSalaryMonths = useMemo(() => {
+    const monthsSet = new Set<string>(availableAssignmentMonths);
+    appData.forEach((item) => {
+      const m = cleanStr(getVal(item, "ID/ tháng") || getVal(item, "ID/tháng"));
+      if (m && !monthsSet.has(m) && !monthsSet.has(`Tháng ${m}`)) {
+        monthsSet.add(m.startsWith("Tháng") ? m : `Tháng ${m}`);
+      }
+    });
+    return sortMonthsChronological(Array.from(monthsSet));
+  }, [availableAssignmentMonths, appData]);
+
+  const qcSalaryMonthStorageKey = useMemo(() => {
+    return currentUser?.name
+      ? `qc_salary_selected_month_${cleanStr(currentUser.name)}`
+      : "qc_salary_selected_month";
+  }, [currentUser?.name]);
+
   useEffect(() => {
-    if (!selectedMonth && selectedAssignmentMonth) {
+    if (selectedMonth) return;
+    let saved: string | null = null;
+    try {
+      saved =
+        localStorage.getItem(qcSalaryMonthStorageKey) ||
+        localStorage.getItem("qc_salary_selected_month");
+    } catch (e) {}
+
+    if (saved && (saved === "ALL" || allAvailableSalaryMonths.includes(saved))) {
+      setSelectedMonth(saved);
+    } else if (selectedAssignmentMonth) {
       setSelectedMonth(selectedAssignmentMonth);
+    } else if (allAvailableSalaryMonths.length > 0) {
+      setSelectedMonth(allAvailableSalaryMonths[0]);
     }
-  }, [selectedMonth, selectedAssignmentMonth]);
+  }, [selectedMonth, selectedAssignmentMonth, allAvailableSalaryMonths, qcSalaryMonthStorageKey]);
+
+  const handleSalaryMonthChange = (newMonth: string) => {
+    setSelectedMonth(newMonth);
+    try {
+      localStorage.setItem("qc_salary_selected_month", newMonth);
+      localStorage.setItem(qcSalaryMonthStorageKey, newMonth);
+    } catch (e) {}
+  };
 
   const handleSaveRates = async () => {
     try {
@@ -113,19 +154,6 @@ export const QcSalaryModal: React.FC<QcSalaryModalProps> = ({
       setSortOrder("desc");
     }
   };
-
-  // Kỳ phụ như 8.1/2026 vẫn hiển thị để đối chiếu đề tồn; cùng dữ liệu đó
-  // được helper cộng vào lương tháng kế tiếp.
-  const allAvailableSalaryMonths = useMemo(() => {
-    const monthsSet = new Set<string>(availableAssignmentMonths);
-    appData.forEach((item) => {
-      const m = cleanStr(getVal(item, "ID/ tháng") || getVal(item, "ID/tháng"));
-      if (m && !monthsSet.has(m) && !monthsSet.has(`Tháng ${m}`)) {
-        monthsSet.add(m.startsWith("Tháng") ? m : `Tháng ${m}`);
-      }
-    });
-    return Array.from(monthsSet);
-  }, [availableAssignmentMonths, appData]);
 
   // Tính toán bảng lương & lỗi QC (kết hợp cả Sheet ND và Sheet QC, so sánh tên đề và khử trùng lặp)
   const salaryData = useMemo(() => {
@@ -498,7 +526,7 @@ export const QcSalaryModal: React.FC<QcSalaryModalProps> = ({
 
               <select
                 value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
+                onChange={(e) => handleSalaryMonthChange(e.target.value)}
                 className="bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 px-3.5 py-1.5 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer hover:border-blue-500 transition shadow-2xs"
               >
                 <option value="ALL">Tất cả các tháng</option>

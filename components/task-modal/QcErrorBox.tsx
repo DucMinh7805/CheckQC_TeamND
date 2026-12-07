@@ -61,20 +61,20 @@ export const QcErrorBox: React.FC<QcErrorBoxProps> = ({
       {/* Hàng tiêu đề gọn gàng 1 dòng */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <label className="text-xs font-extrabold uppercase tracking-wide text-slate-800 dark:text-slate-200 whitespace-nowrap">
+          <label className="text-xs sm:text-[13px] font-extrabold uppercase tracking-wide text-slate-800 dark:text-slate-200 whitespace-nowrap">
             {label}
           </label>
 
           {validationError ? (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 whitespace-nowrap">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 whitespace-nowrap">
               {cleanRatio ? "Thiếu dạng 2/50" : "Chưa nhập số lỗi"}
             </span>
           ) : hasStrictRatio && errorCount > 0 ? (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-extrabold bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 whitespace-nowrap">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 whitespace-nowrap">
               {errorCount} lỗi
             </span>
           ) : (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 whitespace-nowrap">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 whitespace-nowrap">
               0 lỗi
             </span>
           )}
@@ -92,7 +92,7 @@ export const QcErrorBox: React.FC<QcErrorBoxProps> = ({
             placeholder={readOnly ? "-" : "VD: 2/50"}
             aria-label={`Số lỗi ${label} (VD: 2/50)`}
             title="Nhập dạng Số lỗi / Tổng câu (VD: 2/50)"
-            className={`w-24 sm:w-28 h-8 rounded-xl text-center font-extrabold text-xs tracking-wide transition-all placeholder:font-medium placeholder:text-slate-400 ${
+            className={`w-28 sm:w-32 h-9 rounded-xl text-center font-extrabold text-sm tracking-wide transition-all placeholder:font-medium placeholder:text-slate-400 ${
               readOnly
                 ? "bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-default border-slate-200 dark:border-slate-700"
                 : inputRingClass
@@ -112,7 +112,7 @@ export const QcErrorBox: React.FC<QcErrorBoxProps> = ({
         rows={dynamicRows}
         placeholder={detailPlaceholder}
         aria-label={`Nội dung chi tiết ${label}`}
-        className={`text-xs sm:text-sm font-medium rounded-xl p-2.5 resize-y transition-all border-slate-200 dark:border-slate-700 focus-visible:ring-blue-300 ${
+        className={`text-sm font-medium rounded-xl p-3 resize-y transition-all border-slate-200 dark:border-slate-700 focus-visible:ring-blue-300 ${
           readOnly
             ? "bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-default"
             : "bg-slate-50/40 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900"

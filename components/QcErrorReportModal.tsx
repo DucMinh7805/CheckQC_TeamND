@@ -3,16 +3,16 @@
 /**
  * ============================================================================
  * FILE: components/QcErrorReportModal.tsx
- * MỤC ĐÍCH: Cửa sổ Modal "Báo Cáo Lỗi của QC" (Bật lên khi click nút Báo lỗi QC)
+ * MỤC ĐÍCH: Cửa sổ Modal "Báo cáo kết quả lỗi của nội dung" (Bật lên khi click nút Báo lỗi ND)
  * CHỨC NĂNG:
- *   1. Biểu đồ tròn Donut phân phối trạng thái (Đã Pass, Đang Lỗi, QC Sai, Chờ Duyệt)
- *   2. 4 Thẻ KPI: Tổng Đề, Tổng Câu, Đã Pass, Đang Lỗi
- *   3. 4 Thẻ phân loại lỗi & điểm nóng: Lỗi 1, Lỗi 2, Lỗi 3, Tồn > 3 ngày
- *   4. Bảng "1. Báo cáo lỗi của Nội Dung" với tính năng Sort theo từng cột
+ *   1. Dò từng đề về đúng tab tháng gốc trên Sheet ND (gom cả đề tồn .1 và đề tồn nhiều tháng)
+ *   2. Biểu đồ tròn Donut phân phối trạng thái (Đã Pass, Đang Lỗi, QC Sai, Chờ Duyệt)
+ *   3. 4 Thẻ KPI: Tổng Đề, Tổng Câu, Đã Pass, Đang Lỗi + 4 thẻ phân loại lỗi
+ *   4. Bảng "1. Báo cáo kết quả lỗi của Nội Dung" với tính năng Sort theo từng cột
  * ============================================================================
  */
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useApp } from "@/context/AppContext";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -47,7 +47,14 @@ import {
   ArrowUp,
   ArrowDown,
 } from "lucide-react";
-import { exportTasksToCSV } from "@/lib/helpers";
+import {
+  cleanStr,
+  createNdMonthResolver,
+  exportTasksToCSV,
+  sortMonthsChronological,
+  stripSubMonth,
+} from "@/lib/helpers";
+import { calculateDashboardAndTeamStats } from "@/lib/stats";
 
 ChartJS.register(ArcElement, Tooltip, Legend);
 
@@ -70,17 +77,85 @@ export const QcErrorReportModal: React.FC<QcErrorReportModalProps> = ({
   onOpenChange,
 }) => {
   const {
-    stats,
-    workerStats,
-    availableMonths,
+    currentUser,
+    appData,
+    monthlyAssignments,
     selectedMonth,
-    setSelectedMonth,
-    filteredTasks,
   } = useApp();
 
   const [showWorkerTable, setShowWorkerTable] = useState<boolean>(true);
   const [workerSortField, setWorkerSortField] = useState<WorkerSortField | null>(null);
   const [workerSortOrder, setWorkerSortOrder] = useState<"asc" | "desc">("desc");
+
+  // Ánh xạ mỗi đề từ Sheet QC về đúng tháng gốc trên Sheet ND (gom đề tồn .1 và tồn nhiều tháng)
+  const resolveNdMonth = useMemo(
+    () => createNdMonthResolver(monthlyAssignments),
+    [monthlyAssignments]
+  );
+
+  // Danh sách tháng chính của Sheet ND (không có 9.1, 10.1...), mới nhất lên đầu
+  const ndReportMonths = useMemo(() => {
+    const monthsSet = new Set<string>();
+    Object.keys(monthlyAssignments || {}).forEach((tab) => {
+      const m = stripSubMonth(tab);
+      if (m) monthsSet.add(m);
+    });
+    appData.forEach((task) => {
+      const m = resolveNdMonth(task);
+      if (m) monthsSet.add(m);
+    });
+    return sortMonthsChronological(Array.from(monthsSet));
+  }, [monthlyAssignments, appData, resolveNdMonth]);
+
+  const reportMonthStorageKey = useMemo(() => {
+    return currentUser?.name
+      ? `qc_error_report_month_${cleanStr(currentUser.name)}`
+      : "qc_error_report_month";
+  }, [currentUser?.name]);
+
+  const [selectedReportMonth, setSelectedReportMonth] = useState<string>("");
+
+  useEffect(() => {
+    if (selectedReportMonth) return;
+    let saved: string | null = null;
+    try {
+      saved =
+        localStorage.getItem(reportMonthStorageKey) ||
+        localStorage.getItem("qc_error_report_month");
+    } catch (e) {}
+
+    if (saved && (saved === "ALL" || ndReportMonths.includes(saved))) {
+      setSelectedReportMonth(saved);
+    } else if (selectedMonth && selectedMonth !== "ALL") {
+      const stripped = stripSubMonth(selectedMonth);
+      setSelectedReportMonth(
+        ndReportMonths.includes(stripped) ? stripped : ndReportMonths[0] || "ALL"
+      );
+    } else if (ndReportMonths.length > 0) {
+      setSelectedReportMonth(ndReportMonths[0]);
+    }
+  }, [selectedReportMonth, ndReportMonths, selectedMonth, reportMonthStorageKey]);
+
+  const handleReportMonthChange = (newMonth: string) => {
+    setSelectedReportMonth(newMonth);
+    try {
+      localStorage.setItem("qc_error_report_month", newMonth);
+      localStorage.setItem(reportMonthStorageKey, newMonth);
+    } catch (e) {}
+  };
+
+  const activeReportMonth = selectedReportMonth || ndReportMonths[0] || "ALL";
+
+  const reportTasks = useMemo(() => {
+    if (!appData || appData.length === 0) return [];
+    if (activeReportMonth === "ALL") return appData;
+    return appData.filter((task) => resolveNdMonth(task) === activeReportMonth);
+  }, [appData, activeReportMonth, resolveNdMonth]);
+
+  const { stats, workerStats } = useMemo(
+    () => calculateDashboardAndTeamStats(reportTasks),
+    [reportTasks]
+  );
 
   // Tính tỷ lệ pass cho biểu đồ
   const passRate = useMemo(() => {
@@ -186,10 +261,10 @@ export const QcErrorReportModal: React.FC<QcErrorReportModalProps> = ({
             </div>
             <div className="min-w-0">
               <DialogTitle className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-tight flex items-center gap-2 flex-wrap">
-                <span>Báo Cáo Lỗi của QC</span>
+                <span>Báo cáo kết quả lỗi của nội dung</span>
               </DialogTitle>
               <p className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
-                Dữ liệu kiểm duyệt chất lượng nội dung và tổng hợp các đề bài bị bắt lỗi
+                Tổng hợp lỗi từng thành viên Nội Dung, tự động dò và gom đúng theo tháng trên Sheet ND
               </p>
             </div>
           </div>
@@ -198,16 +273,16 @@ export const QcErrorReportModal: React.FC<QcErrorReportModalProps> = ({
           <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
             <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 shadow-2xs">
               <Calendar className="w-3.5 h-3.5 text-rose-500" />
-              <span>Tháng:</span>
+              <span>Tháng ND:</span>
               <select
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
+                value={activeReportMonth}
+                onChange={(e) => handleReportMonthChange(e.target.value)}
                 className="bg-transparent font-black text-slate-900 dark:text-white outline-none cursor-pointer"
               >
                 <option value="ALL" className="dark:bg-slate-900">
                   Tất cả tháng
                 </option>
-                {availableMonths.map((m) => (
+                {ndReportMonths.map((m) => (
                   <option key={m} value={m} className="dark:bg-slate-900">
                     {m}
                   </option>
@@ -218,7 +293,7 @@ export const QcErrorReportModal: React.FC<QcErrorReportModalProps> = ({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => exportTasksToCSV(filteredTasks, selectedMonth)}
+              onClick={() => exportTasksToCSV(reportTasks, activeReportMonth)}
               aria-label="Xuất dữ liệu báo cáo ra file Excel CSV"
               className="rounded-xl border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/40 hover:bg-emerald-100 font-extrabold text-[11px] sm:text-xs flex items-center gap-1.5 py-1.5 px-3 shadow-2xs"
             >
@@ -577,9 +652,9 @@ export const QcErrorReportModal: React.FC<QcErrorReportModalProps> = ({
         {/* Footer Modal */}
         <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/90 flex items-center justify-between">
           <span className="text-xs font-bold text-slate-500">
-            Đang xem thống kê tháng:{" "}
+            Đang xem thống kê tháng ND:{" "}
             <strong className="text-slate-900 dark:text-white">
-              {selectedMonth === "ALL" ? "Tất cả các tháng" : selectedMonth}
+              {activeReportMonth === "ALL" ? "Tất cả các tháng" : activeReportMonth}
             </strong>
           </span>
           <Button
