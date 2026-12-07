@@ -226,9 +226,9 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[96vw] sm:w-[94vw] max-w-5xl max-h-[90vh] sm:max-h-[92vh] flex flex-col p-0 gap-0 overflow-hidden bg-white dark:bg-slate-900 rounded-3xl border-slate-200 dark:border-slate-800 shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+      <DialogContent className="w-[96vw] sm:w-[94vw] xl:w-[90vw] max-w-[1240px] max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden bg-white dark:bg-slate-900 rounded-3xl border-slate-200 dark:border-slate-800 shadow-2xl animate-in fade-in zoom-in-95 duration-200">
         {/* Header: Đệm pr-12 để thoáng nút X */}
-        <DialogHeader className="px-4 py-3.5 sm:px-6 sm:py-4 pr-12 border-b border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/90 flex flex-row items-center justify-between flex-shrink-0">
+        <DialogHeader className="px-5 py-3.5 sm:px-6 sm:py-4 pr-12 border-b border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/90 flex flex-row items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-blue-600 text-white rounded-2xl shadow-md shadow-blue-500/20 flex-shrink-0">
               <FilePlus2 className="w-5 h-5" />
@@ -244,28 +244,14 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           </div>
         </DialogHeader>
 
-        {/* Form Body 2 Cột Cân Đối Trên Desktop (Không dài lê thê 1 cột) */}
+        {/* Form Body 2 Cột Thoáng Rộng Trên Desktop */}
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden bg-white dark:bg-slate-900">
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 overscroll-contain">
-            {errorMessage && (
-              <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-2 animate-in slide-in-from-top-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{errorMessage}</span>
-              </div>
-            )}
-
-            {successMessage && (
-              <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2 animate-in slide-in-from-top-2">
-                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                <span>{successMessage}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 overscroll-contain">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* CỘT TRÁI: THÔNG TIN PHÂN CÔNG + ĐƯỜNG LINK + TRẠNG THÁI + GHI CHÚ */}
-              <div className="lg:col-span-6 space-y-3.5">
+              <div className="lg:col-span-6 space-y-4">
                 {/* KHUNG 1: THÔNG TIN PHÂN CÔNG */}
-                <div className="bg-slate-50/80 dark:bg-slate-800/60 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-3">
+                <div className="bg-slate-50/70 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-3.5">
                   <h3 className="text-xs font-extrabold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2 border-b border-slate-200/70 dark:border-slate-700 pb-2">
                     <FileSpreadsheet className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                     <span>1. Thông Tin Phân Công Bài Làm</span>
@@ -458,7 +444,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 </div>
 
                 {/* KHUNG 2: ĐƯỜNG LINK, TRẠNG THÁI & GHI CHÚ */}
-                <div className="bg-slate-50/80 dark:bg-slate-800/60 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-3">
+                <div className="bg-slate-50/70 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-3.5">
                   <h3 className="text-xs font-extrabold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2 border-b border-slate-200/70 dark:border-slate-700 pb-2">
                     <Link2 className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                     <span>2. Đường Link, Trạng Thái & Ghi Chú</span>
@@ -540,10 +526,10 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                 </div>
               </div>
 
-              {/* CỘT PHẢI: KHUNG GHI NHẬN LỖI KIỂM TRA (2 Ô: TỶ LỆ X/Y + NỘI DUNG) */}
-              <div className="lg:col-span-6 bg-rose-50/40 dark:bg-rose-950/20 p-3.5 sm:p-4 rounded-2xl border border-rose-200/70 dark:border-rose-900/60 space-y-3">
-                <div className="flex items-center justify-between gap-2 border-b border-rose-200/60 dark:border-rose-800 pb-2">
-                  <h3 className="text-xs font-extrabold text-rose-800 dark:text-rose-300 uppercase tracking-wider flex items-center gap-2">
+              {/* CỘT PHẢI: KHUNG GHI NHẬN LỖI KIỂM TRA (2 Ô: SỐ LỖI + NỘI DUNG) */}
+              <div className="lg:col-span-6 bg-slate-50/70 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-3.5">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-700 pb-2">
+                  <h3 className="text-xs font-extrabold text-rose-700 dark:text-rose-300 uppercase tracking-wider flex items-center gap-2">
                     <AlertOctagon className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                     <span>3. Ghi Nhận Lỗi Kiểm Tra (QC)</span>
                   </h3>
@@ -605,16 +591,23 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
             </div>
           </div>
 
-          {/* Cảnh báo lỗi ngay trên Footer để không bỏ sót */}
+          {/* Thông báo lỗi / thành công duy nhất sát Footer */}
           {errorMessage && (
-            <div className="px-4 py-2 bg-rose-50 dark:bg-rose-950/80 border-t border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-extrabold flex items-center gap-2 flex-shrink-0">
+            <div className="px-5 py-2.5 bg-rose-50 dark:bg-rose-950/80 border-t border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-extrabold flex items-center gap-2 flex-shrink-0">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>{errorMessage}</span>
             </div>
           )}
 
+          {successMessage && (
+            <div className="px-5 py-2.5 bg-emerald-50 dark:bg-emerald-950/80 border-t border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-200 text-xs font-extrabold flex items-center gap-2 flex-shrink-0">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{successMessage}</span>
+            </div>
+          )}
+
           {/* Footer Cố Định Gọn Gàng: Tùy Chọn Gửi Email + Nút Hủy & Lưu */}
-          <div className="p-3 sm:px-5 sm:py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5 flex-shrink-0 shadow-lg">
+          <div className="p-3 sm:px-6 sm:py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5 flex-shrink-0 shadow-lg">
             <div className="flex items-center gap-2 min-w-0">
               {workerEmail ? (
                 <label className="flex items-center gap-2 cursor-pointer text-xs font-extrabold text-blue-800 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/50 px-3 py-1.5 rounded-xl border border-blue-200 dark:border-blue-800 shadow-2xs hover:bg-blue-100/70 transition">
@@ -630,8 +623,8 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                   </span>
                 </label>
               ) : (
-                <span className="text-[11px] font-semibold text-slate-400">
-                  Mẹo: Ô tỷ lệ bắt buộc nhập dạng X/Y (VD: 2/50) nếu có ghi lỗi
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  Mẹo: Nếu có lỗi, nhập đủ Số lỗi/Tổng câu (VD: 2/50) vào ô bên phải
                 </span>
               )}
             </div>

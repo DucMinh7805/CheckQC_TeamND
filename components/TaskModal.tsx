@@ -533,14 +533,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           <span className="text-[10px] text-slate-400 font-medium">(Chuẩn Google Docs / Sheets)</span>
         </div>
 
-        <div className="space-y-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div className="space-y-1">
             <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase">
-              Văn bản (Tên hiển thị):
+              Tên hiển thị:
             </label>
             <Input
               type="text"
-              placeholder="Văn bản hiển thị (vd: Slide câu 63, Ảnh lỗi, Minh chứng...)"
+              placeholder="VD: Slide câu 63, Ảnh lỗi..."
               value={linkTitle}
               onChange={(e) => setLinkTitle(e.target.value)}
               className="bg-slate-50 dark:bg-slate-900 rounded-xl text-xs h-8 font-semibold border-slate-200 dark:border-slate-700"
@@ -549,11 +549,11 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
           <div className="space-y-1">
             <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase">
-              Đường liên kết (URL):
+              Đường dẫn (URL):
             </label>
             <Input
               type="text"
-              placeholder="Tìm kiếm hoặc dán đường liên kết (https://docs.google.com/...)"
+              placeholder="Dán link (https://...)"
               value={newLinkUrl}
               onChange={(e) => setNewLinkUrl(e.target.value)}
               onKeyDown={(e) => {
@@ -740,12 +740,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[96vw] sm:w-[92vw] max-w-5xl h-[82vh] max-h-[82vh] flex flex-col p-0 overflow-hidden bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl animate-in fade-in zoom-in-95 duration-150 focus:outline-none">
+      <DialogContent className="w-[96vw] sm:w-[94vw] xl:w-[90vw] max-w-[1240px] h-[88vh] max-h-[88vh] flex flex-col p-0 overflow-hidden bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl animate-in fade-in zoom-in-95 duration-150 focus:outline-none">
         <form onSubmit={handleSave} className="flex flex-col h-full overflow-hidden">
-          {/* KHU VỰC CUỘN NỘI DUNG CHÍNH (CƠ CHẾ LƯỚT SIÊU MƯỢT TRÊN MOBILE/TABLET/LAPTOP) */}
+          {/* KHU VỰC CUỘN NỘI DUNG CHÍNH */}
           <div
             ref={scrollContainerRef}
-            className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4 bg-white dark:bg-slate-900 touch-pan-y"
+            className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5 bg-white dark:bg-slate-900 touch-pan-y"
             style={{ WebkitOverflowScrolling: "touch" }}
           >
             {/* Header Thông Tin Đề Bài */}
@@ -864,20 +864,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 <p>• Trạng thái hiện tại: <strong>{status.label}</strong></p>
                 <p>• Người phụ trách duyệt: <strong>{getVal(task, "QC") || "Chưa rõ"}</strong></p>
                 <p>• Thời gian ghi nhận: <strong>{timeFormatted || "Chưa rõ"}</strong></p>
-              </div>
-            )}
-
-            {actionError && (
-              <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-2.5">
-                <XCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{actionError}</span>
-              </div>
-            )}
-
-            {actionSuccess && (
-              <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                <span>{actionSuccess}</span>
               </div>
             )}
 
@@ -1140,10 +1126,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </div>
 
               {/* CỘT PHẢI: KHU VỰC BẮT LỖI QC */}
-              <div className="space-y-3 bg-rose-50/40 dark:bg-rose-950/20 p-3.5 rounded-2xl border border-rose-100/90 dark:border-rose-900/60 flex flex-col justify-between">
+              <div className="space-y-3 bg-slate-50/70 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 flex flex-col justify-between">
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b border-rose-200/60 dark:border-rose-800 pb-2 gap-2">
-                    <h3 className="text-xs sm:text-sm font-extrabold text-rose-800 dark:text-rose-300 uppercase tracking-wider flex items-center gap-2">
+                  <div className="flex items-center justify-between border-b border-slate-200/80 dark:border-slate-700 pb-2.5 gap-2">
+                    <h3 className="text-xs sm:text-sm font-extrabold text-rose-700 dark:text-rose-300 uppercase tracking-wider flex items-center gap-2">
                       <AlertOctagon className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                       <span>Khu vực Bắt lỗi (QC)</span>
                     </h3>
@@ -1252,11 +1238,18 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             </div>
           </div>
 
-          {/* Thông báo lỗi / cảnh báo nổi sát thanh hành động để QC không bao giờ bỏ sót */}
+          {/* Thông báo trạng thái / cảnh báo duy nhất sát thanh hành động để dễ nhìn ngay */}
           {actionError && (
-            <div className="px-4 py-2 bg-rose-50 dark:bg-rose-950/80 border-t border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-extrabold flex items-center gap-2 flex-shrink-0">
+            <div className="px-5 py-2.5 bg-rose-50 dark:bg-rose-950/80 border-t border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-extrabold flex items-center gap-2 flex-shrink-0">
               <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>{actionError}</span>
+            </div>
+          )}
+
+          {actionSuccess && (
+            <div className="px-5 py-2.5 bg-emerald-50 dark:bg-emerald-950/80 border-t border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-200 text-xs font-extrabold flex items-center gap-2 flex-shrink-0">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{actionSuccess}</span>
             </div>
           )}
 

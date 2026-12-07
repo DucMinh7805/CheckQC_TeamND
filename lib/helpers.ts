@@ -389,6 +389,19 @@ export const splitQcErrorField = (text: string | null | undefined): ParsedQcErro
     return { ratio: "", detail: cleaned, errorCount: 0, hasValidRatio: false };
   }
 
+  // Khôi phục trường hợp Google Sheet cũ tự biến tỷ lệ "3/12" thành Date ("00:00:00 3/12/2026")
+  const sheetAutoDateMatch = cleaned.match(/^00:00:00\s+(\d{1,2})\/(\d{1,2})\/\d{4}$/);
+  if (sheetAutoDateMatch) {
+    const xNum = parseInt(sheetAutoDateMatch[1], 10);
+    const yNum = parseInt(sheetAutoDateMatch[2], 10);
+    return {
+      ratio: `${xNum}/${yNum}`,
+      detail: "",
+      errorCount: Number.isFinite(xNum) ? xNum : 0,
+      hasValidRatio: true,
+    };
+  }
+
   const rawLines = cleaned.split(/\r?\n/);
   const firstLine = (rawLines[0] || "").trim();
   const remainingLines = rawLines.slice(1).join("\n").trim();
@@ -481,11 +494,11 @@ export const validateQcErrorPair = (
   const d = cleanStr(detail);
 
   if (r !== "" && !isStrictQcErrorRatio(r)) {
-    return `${label}: Ô tỷ lệ lỗi "${r}" chưa đúng chuẩn X/Y (bắt buộc đủ 2 số nguyên cách nhau dấu "/", VD: 2/50). Vui lòng kiểm tra và nhập đủ số!`;
+    return `${label}: Số lỗi "${r}" chưa hợp lệ — hãy nhập đủ 2 số cách nhau dấu "/" (VD: 2/50).`;
   }
 
   if (r === "" && d !== "" && !QC_NON_ERROR_WORDS.includes(d.toLowerCase())) {
-    return `${label}: Bạn đã nhập nội dung lỗi nhưng chưa nhập tỷ lệ X/Y ở ô bên cạnh (VD: 2/50). Nếu bỏ trống tỷ lệ, hệ thống sẽ tính là 0 lỗi — vui lòng nhập đủ X/Y trước khi lưu hoặc duyệt/gửi ND!`;
+    return `${label}: Đã ghi nội dung nhưng bạn quên nhập số lỗi ở ô bên cạnh (VD: 2/50).`;
   }
 
   return null;
