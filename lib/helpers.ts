@@ -338,32 +338,177 @@ export const isTaskInQcSalaryMonth = (
   );
 };
 
-// Bóc tách chính xác số lượng lỗi từ chuỗi mô tả lỗi (cấu trúc X/Y ví dụ "2/40", "1/40", "25/45", "1: 1/99")
+const QC_NON_ERROR_WORDS = [
+  "không",
+  "ko",
+  "k",
+  "none",
+  "0",
+  "-",
+  "pass",
+  "ok",
+  "đạt",
+  "xong",
+  "đã sửa",
+  "fixed",
+];
+
+// Kiểm tra tiền tố trước X/Y trên dòng đầu có phải nhãn/ký hiệu mở đầu hợp lệ hay không
+// (VD: "C2/59", "Lỗi 2/59:", "Lỗi lần 1: 2/59", "1: 1/89", "2/59:"), tránh nhầm câu mô tả như "C46: Sai đ.a (171/100.000)"
+const isValidErrorRatioPrefix = (rawPrefix: string): boolean => {
+  const norm = cleanStr(rawPrefix)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  if (!norm) return true;
+  const headerTokenRegex =
+    /^(?:[-•*()\s\[\]:.]*(?:(?:bat\s*)?loi(?:\s*lan)?(?:\s*\d+)?|lan\s*\d+|so\s*loi|check|l\s*\d+|\d+\s*(?=[:.\)\-])|c(?:au)?(?=\s*[-•*()\s\[\]:.]*$)))+[-•*()\s\[\]:.]*$/;
+  return headerTokenRegex.test(norm);
+};
+
+export interface ParsedQcErrorField {
+  ratio: string;
+  detail: string;
+  errorCount: number;
+  hasValidRatio: boolean;
+}
+
+/**
+ * Tách 1 ô lỗi từ Google Sheet thành 2 phần:
+ * - Tỷ lệ X/Y chuẩn (chỉ xét dòng đầu tiên)
+ * - Nội dung chi tiết (phần còn lại sau X/Y trên dòng 1 + các dòng bên dưới)
+ * Nếu dòng 1 không có dạng X/Y nguyên hợp lệ -> errorCount = 0.
+ */
+export const splitQcErrorField = (text: string | null | undefined): ParsedQcErrorField => {
+  if (!text) return { ratio: "", detail: "", errorCount: 0, hasValidRatio: false };
+  const cleaned = String(text).trim();
+  if (!cleaned) return { ratio: "", detail: "", errorCount: 0, hasValidRatio: false };
+
+  if (QC_NON_ERROR_WORDS.includes(cleaned.toLowerCase())) {
+    return { ratio: "", detail: cleaned, errorCount: 0, hasValidRatio: false };
+  }
+
+  const rawLines = cleaned.split(/\r?\n/);
+  const firstLine = (rawLines[0] || "").trim();
+  const remainingLines = rawLines.slice(1).join("\n").trim();
+
+  if (QC_NON_ERROR_WORDS.includes(firstLine.toLowerCase()) && !remainingLines) {
+    return { ratio: "", detail: cleaned, errorCount: 0, hasValidRatio: false };
+  }
+
+  // Tìm cụm X/Y nguyên ở đầu dòng đầu tiên (không lấy số thập phân 1.5/20, 171/100.000 hay ngày dd/mm/yyyy)
+  const xyMatch = firstLine.match(/(\d+)\s*\/\s*(\d+)(?!\d)(?!\s*(?:[.,]\d|\/\s*\d))/);
+  const prevChar = xyMatch && xyMatch.index && xyMatch.index > 0 ? firstLine[xyMatch.index - 1] : "";
+  if (xyMatch && xyMatch.index !== undefined && (!prevChar || !/[\d.,\/]/.test(prevChar))) {
+    const rawPrefix = firstLine.slice(0, xyMatch.index);
+    if (isValidErrorRatioPrefix(rawPrefix)) {
+      const xNum = parseInt(xyMatch[1], 10);
+      const yNum = parseInt(xyMatch[2], 10);
+      const ratio = `${xNum}/${yNum}`;
+      const afterRatio = firstLine.slice(xyMatch.index + xyMatch[0].length);
+      const restFirstLine = afterRatio.replace(/^[\)\]\s]*[:;\-\.\s]*/, "").trim();
+      const detail = [restFirstLine, remainingLines].filter(Boolean).join("\n");
+      return {
+        ratio,
+        detail,
+        errorCount: Number.isFinite(xNum) ? xNum : 0,
+        hasValidRatio: true,
+      };
+    }
+  }
+
+  // Nếu dòng đầu chỉ ghi dở số (VD "2", "2/", "/50") từ Sheet sửa tay -> đưa vào ô tỷ lệ để QC thấy và sửa lại
+  if (/^(?:\d+\s*\/?|\/\s*\d+)$/.test(firstLine)) {
+    return {
+      ratio: firstLine,
+      detail: remainingLines,
+      errorCount: 0,
+      hasValidRatio: false,
+    };
+  }
+
+  // Không có X/Y ở dòng đầu (VD văn bản thuần như hàng 133) -> tổng lỗi = 0, giữ nguyên toàn bộ nội dung
+  return {
+    ratio: "",
+    detail: cleaned,
+    errorCount: 0,
+    hasValidRatio: false,
+  };
+};
+
+/**
+ * Ghép 2 khung (Số tỷ lệ X/Y + Nội dung) để lưu vào 1 ô Google Sheet:
+ * - Dòng 1: X/Y (nếu có)
+ * - Dòng tiếp theo: Nội dung chi tiết (nếu có)
+ */
+export const combineQcErrorField = (ratio: string, detail: string): string => {
+  const r = normalizeQcErrorRatio(ratio);
+  const d = cleanStr(detail);
+  if (r && d) return `${r}\n${d}`;
+  if (r) return r;
+  return d;
+};
+
+/**
+ * Chuẩn hóa nhẹ tỷ lệ X/Y khi lưu (bỏ khoảng trắng quanh dấu "/", giữ nguyên nếu đang nhập dở)
+ */
+export const normalizeQcErrorRatio = (ratio: string): string => {
+  const r = cleanStr(ratio);
+  if (!r) return "";
+  const m = r.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (m) return `${parseInt(m[1], 10)}/${parseInt(m[2], 10)}`;
+  return r;
+};
+
+/**
+ * Kiểm tra ô tỷ lệ có đúng định dạng bắt buộc X/Y nguyên không (VD: 2/50)
+ */
+export const isStrictQcErrorRatio = (ratio: string): boolean => {
+  return /^\d+\s*\/\s*\d+$/.test(cleanStr(ratio));
+};
+
+/**
+ * Kiểm tra hợp lệ cặp (Tỷ lệ X/Y, Nội dung lỗi) trước khi Lưu / Gửi ND / Duyệt.
+ * Trả về thông báo lỗi tiếng Việt nếu chưa đạt, hoặc null nếu hợp lệ.
+ */
+export const validateQcErrorPair = (
+  label: string,
+  ratio: string,
+  detail: string
+): string | null => {
+  const r = cleanStr(ratio);
+  const d = cleanStr(detail);
+
+  if (r !== "" && !isStrictQcErrorRatio(r)) {
+    return `${label}: Ô tỷ lệ lỗi "${r}" chưa đúng chuẩn X/Y (bắt buộc đủ 2 số nguyên cách nhau dấu "/", VD: 2/50). Vui lòng kiểm tra và nhập đủ số!`;
+  }
+
+  if (r === "" && d !== "" && !QC_NON_ERROR_WORDS.includes(d.toLowerCase())) {
+    return `${label}: Bạn đã nhập nội dung lỗi nhưng chưa nhập tỷ lệ X/Y ở ô bên cạnh (VD: 2/50). Nếu bỏ trống tỷ lệ, hệ thống sẽ tính là 0 lỗi — vui lòng nhập đủ X/Y trước khi lưu hoặc duyệt/gửi ND!`;
+  }
+
+  return null;
+};
+
+/**
+ * Bóc tách chính xác số lượng lỗi từ ô Lỗi lần 1 / 2 / 3:
+ * - Chỉ xét dòng đầu tiên và bắt buộc có cấu trúc X/Y nguyên (VD "1/45", "C2/59", "Lỗi 2/59:").
+ * - Nếu dòng đầu không có X/Y -> trả về 0 (không tự suy đoán hoặc cộng các phân số trong nội dung giải thích).
+ */
 export const parseQcErrorCount = (text: string | null | undefined): number => {
-  if (!text) return 0;
-  const cleaned = cleanStr(text);
-  if (!cleaned) return 0;
+  return splitQcErrorField(text).errorCount;
+};
 
-  const nonErrorWords = ["không", "ko", "k", "none", "0", "-", "pass", "ok", "đạt", "xong", "đã sửa", "fixed"];
-  if (nonErrorWords.includes(cleaned.toLowerCase().trim())) return 0;
-
-  // Tìm tất cả các mẫu dạng X/Y (ví dụ "2/40", "1/40", "25/45", "1: 1/99", "Lỗi lần 3: 1/33")
-  const regex = /(\d+)\s*\/\s*\d+/g;
-  let match;
-  let totalErrors = 0;
-  let foundAny = false;
-
-  while ((match = regex.exec(cleaned)) !== null) {
-    foundAny = true;
-    totalErrors += parseInt(match[1], 10);
-  }
-
-  if (foundAny) {
-    return totalErrors;
-  }
-
-  // Nếu không có dạng X/Y nhưng có text mô tả lỗi thực tế
-  return 1;
+/**
+ * Tính tổng số lỗi (Lần 1 + Lần 2 + Lần 3) của 1 đề bài dùng chung cho Bảng Lương QC & KPI Cá nhân
+ */
+export const sumTaskQcErrors = (task: TaskItem): number => {
+  return (
+    parseQcErrorCount(getVal(task, "Lỗi lần 1")) +
+    parseQcErrorCount(getVal(task, "Lỗi lần 2")) +
+    parseQcErrorCount(getVal(task, "Lỗi lần 3"))
+  );
 };
 
 // Kiểm tra trạng thái Done của QC (hỗ trợ cả Sheet ND và Sheet QC với mọi định dạng)

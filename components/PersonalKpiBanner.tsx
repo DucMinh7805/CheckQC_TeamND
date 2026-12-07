@@ -10,7 +10,7 @@
 
 import React, { useMemo } from "react";
 import { useApp } from "@/context/AppContext";
-import { classifyNdWork, cleanStr, getQcTaskIdentity, getVal, normalizeMonthStr, parseQcErrorCount, isQcDone } from "@/lib/helpers";
+import { classifyNdWork, cleanStr, getQcTaskIdentity, getVal, normalizeMonthStr, sumTaskQcErrors, isQcDone } from "@/lib/helpers";
 import { MonthlyAssignmentItem, TaskItem } from "@/types";
 import {
   FileText,
@@ -142,9 +142,8 @@ export const PersonalKpiBanner: React.FC = () => {
       if (!isQcDone(getVal(task, "QC done")) && !ndMatch?.done) return;
 
       if (soCau === 0) soCau = ndMatch?.soCau || 0;
-      const errors = parseQcErrorCount(getVal(task, "Lỗi lần 1")) +
-        parseQcErrorCount(getVal(task, "Lỗi lần 2")) +
-        parseQcErrorCount(getVal(task, "Lỗi lần 3"));
+      // Tính tổng số lỗi theo đúng tỷ lệ X/Y dòng đầu tiên của Lỗi lần 1, 2, 3
+      const errors = sumTaskQcErrors(task);
       const existing = myQcTasksMap.get(key);
       if (existing) {
         if (existing.so_cau === 0 && soCau > 0) existing.so_cau = soCau;

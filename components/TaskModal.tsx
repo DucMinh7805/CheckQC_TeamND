@@ -23,7 +23,13 @@ import {
   cleanStr,
   extractRichLinks,
   ExtractedLinkItem,
+  splitQcErrorField,
+  combineQcErrorField,
+  validateQcErrorPair,
+  parseQcErrorCount,
+  isStrictQcErrorRatio,
 } from "@/lib/helpers";
+import { QcErrorBox } from "@/components/task-modal/QcErrorBox";
 import { soundService } from "@/lib/sound";
 import {
   Dialog,
@@ -105,9 +111,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [minhChung, setMinhChung] = useState<string>("");
   const [userFb, setUserFb] = useState<string>("");
   const [qcFb, setQcFb] = useState<string>("");
-  const [loi1, setLoi1] = useState<string>("");
-  const [loi2, setLoi2] = useState<string>("");
-  const [loi3, setLoi3] = useState<string>("");
+  const [loi1Ratio, setLoi1Ratio] = useState<string>("");
+  const [loi1Detail, setLoi1Detail] = useState<string>("");
+  const [loi2Ratio, setLoi2Ratio] = useState<string>("");
+  const [loi2Detail, setLoi2Detail] = useState<string>("");
+  const [loi3Ratio, setLoi3Ratio] = useState<string>("");
+  const [loi3Detail, setLoi3Detail] = useState<string>("");
   const [note, setNote] = useState<string>("");
 
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
@@ -159,9 +168,15 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         setMinhChung(getVal(task, "Minh chứng") || "");
         setUserFb(getVal(task, "Nội Dung Phản hồi") || "");
         setQcFb(getVal(task, "Phản hồi của QC") || "");
-        setLoi1(getVal(task, "Lỗi lần 1") || "");
-        setLoi2(getVal(task, "Lỗi lần 2") || "");
-        setLoi3(getVal(task, "Lỗi lần 3") || "");
+        const parsed1 = splitQcErrorField(getVal(task, "Lỗi lần 1") || "");
+        const parsed2 = splitQcErrorField(getVal(task, "Lỗi lần 2") || "");
+        const parsed3 = splitQcErrorField(getVal(task, "Lỗi lần 3") || "");
+        setLoi1Ratio(parsed1.ratio);
+        setLoi1Detail(parsed1.detail);
+        setLoi2Ratio(parsed2.ratio);
+        setLoi2Detail(parsed2.detail);
+        setLoi3Ratio(parsed3.ratio);
+        setLoi3Detail(parsed3.detail);
         setNote(getVal(task, "Note") || "");
         setActionError(null);
         setActionSuccess(null);
@@ -204,18 +219,39 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   // QC có quyền xóa đề của mình tạo (phụ trách), không xóa được đề QC khác tạo; admin toàn quyền
   const canDeleteTask = isAdmin || (effectiveRole === "QC" && isMyTask);
 
-  // Lấy hàm cập nhật state theo tên field
+  // Lấy hàm cập nhật state theo tên field (đối với lỗi 1/2/3 luôn chèn/sửa link vào khung Nội dung chi tiết)
   const getFieldSetter = (fieldName: string): ((fn: (prev: string) => string) => void) => {
     switch (fieldName) {
       case "userFb": return setUserFb;
       case "qcFb": return setQcFb;
-      case "loi1": return setLoi1;
-      case "loi2": return setLoi2;
-      case "loi3": return setLoi3;
+      case "loi1": return setLoi1Detail;
+      case "loi2": return setLoi2Detail;
+      case "loi3": return setLoi3Detail;
       case "note": return setNote;
       default: return setUserFb;
     }
   };
+
+  // Kiểm tra hợp lệ cặp (Tỷ lệ X/Y + Nội dung lỗi) cho QC/Admin trước khi Lưu, Duyệt hoặc Gửi ND
+  const validateAllQcErrors = (): string | null => {
+    if (isWorker) return null;
+    return (
+      validateQcErrorPair("Lỗi lần 1", loi1Ratio, loi1Detail) ||
+      validateQcErrorPair("Lỗi lần 2", loi2Ratio, loi2Detail) ||
+      validateQcErrorPair("Lỗi lần 3", loi3Ratio, loi3Detail)
+    );
+  };
+
+  const getCombinedQcErrors = () => ({
+    loi_1: combineQcErrorField(loi1Ratio, loi1Detail),
+    loi_2: combineQcErrorField(loi2Ratio, loi2Detail),
+    loi_3: combineQcErrorField(loi3Ratio, loi3Detail),
+  });
+
+  const totalLiveErrorCount =
+    (isStrictQcErrorRatio(loi1Ratio) ? parseQcErrorCount(loi1Ratio) : 0) +
+    (isStrictQcErrorRatio(loi2Ratio) ? parseQcErrorCount(loi2Ratio) : 0) +
+    (isStrictQcErrorRatio(loi3Ratio) ? parseQcErrorCount(loi3Ratio) : 0);
 
   // Thêm hoặc Cập nhật Link theo chuẩn Google Sheets / Markdown
   const handleSaveLinkToField = (fieldName: string) => {
@@ -291,9 +327,18 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSaving(true);
     setActionError(null);
     setActionSuccess(null);
+
+    const qcValidationErr = validateAllQcErrors();
+    if (qcValidationErr) {
+      soundService.playNotificationSound("alert");
+      setActionError(qcValidationErr);
+      return;
+    }
+
+    setIsSaving(true);
+    const { loi_1, loi_2, loi_3 } = getCombinedQcErrors();
 
     const payload = {
       row_index: task.row_index,
@@ -305,9 +350,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       qc_name: qcName,
       link_sp: linkSp,
       minh_chung: minhChung,
-      loi_1: loi1,
-      loi_2: loi2,
-      loi_3: loi3,
+      loi_1,
+      loi_2,
+      loi_3,
       nd_phan_hoi: userFb,
       qc_phan_hoi: qcFb,
       note: note,
@@ -363,9 +408,18 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   };
 
   const handleStatusChange = async (newStatus: "PASS" | "WRONG") => {
-    setIsUpdatingStatus(true);
     setActionError(null);
     setActionSuccess(null);
+
+    const qcValidationErr = validateAllQcErrors();
+    if (qcValidationErr) {
+      soundService.playNotificationSound("alert");
+      setActionError(qcValidationErr);
+      return;
+    }
+
+    setIsUpdatingStatus(true);
+    const { loi_1, loi_2, loi_3 } = getCombinedQcErrors();
 
     const valToSet = newStatus === "PASS" ? "✅" : "❌";
     const res = await updateTaskStatus({
@@ -375,6 +429,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       worker_name: workerName,
       worker_email: workerEmail,
       qc_name: qcName,
+      loi_1,
+      loi_2,
+      loi_3,
       should_notify: shouldNotify,
       sender_role: effectiveRole,
       sender_name: currentUser?.name || qcName,
@@ -390,17 +447,25 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
   // Mở trình soạn thảo Gmail với thông tin điền sẵn 100%
   const handleOpenDirectGmail = () => {
+    const qcValidationErr = validateAllQcErrors();
+    if (qcValidationErr) {
+      soundService.playNotificationSound("alert");
+      setActionError(qcValidationErr);
+      return;
+    }
+
     if (!workerEmail) {
       alert(`Bạn "${doerName}" chưa có email trong Sheet Users!`);
       return;
     }
 
+    const { loi_1, loi_2, loi_3 } = getCombinedQcErrors();
     const subject = encodeURIComponent(`[Trung tâm Nội Dung] QC kiểm tra đề: "${title}"`);
     let bodyText = `Chào ${doerName},\n\nQC (${qcName || currentUser?.name || 'QC'}) vừa kiểm tra đề "${title}".\n\nChi tiết bắt lỗi:\n`;
-    if (loi1) bodyText += `• Lỗi 1: ${loi1}\n`;
-    if (loi2) bodyText += `• Lỗi 2: ${loi2}\n`;
-    if (loi3) bodyText += `• Lỗi 3: ${loi3}\n`;
-    if (!loi1 && !loi2 && !loi3) bodyText += `(Không có lỗi ghi nhận)\n`;
+    if (loi_1) bodyText += `• Lỗi 1: ${loi_1}\n`;
+    if (loi_2) bodyText += `• Lỗi 2: ${loi_2}\n`;
+    if (loi_3) bodyText += `• Lỗi 3: ${loi_3}\n`;
+    if (!loi_1 && !loi_2 && !loi_3) bodyText += `(Không có lỗi ghi nhận)\n`;
     if (note) bodyText += `\nGhi chú thêm: ${note}\n`;
     bodyText += `\nVui lòng truy cập hệ thống để kiểm tra và hoàn thiện đề bài.\nTrân trọng!`;
 
@@ -424,6 +489,202 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     return Math.min(8, Math.max(defaultRows, lines, charEstimate));
   };
 
+  const renderLinkToggleButton = (fieldName: string, readOnly: boolean, theme: "blue" | "rose" | "slate" = "slate") => {
+    if (readOnly) return null;
+    const isEditingLink = activeLinkField === fieldName;
+    const btnColor =
+      theme === "rose"
+        ? "text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 border-rose-200/70 dark:border-rose-800"
+        : "text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 border-blue-200/70 dark:border-blue-800";
+
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          if (isEditingLink) {
+            setActiveLinkField(null);
+            setEditingTargetLink(null);
+            setLinkTitle("");
+            setNewLinkUrl("");
+          } else {
+            setActiveLinkField(fieldName);
+            setEditingTargetLink(null);
+            setLinkTitle("");
+            setNewLinkUrl("");
+          }
+        }}
+        className={`text-[11px] font-bold hover:underline flex items-center gap-1 px-2 py-0.5 rounded-lg border ${btnColor} transition whitespace-nowrap`}
+      >
+        <span>{isEditingLink ? "Đóng" : "+ Link"}</span>
+        <Link2 className="w-3 h-3" />
+      </button>
+    );
+  };
+
+  const renderLinkEditorPanel = (fieldName: string) => {
+    if (activeLinkField !== fieldName) return null;
+    return (
+      <div className="p-3 bg-white dark:bg-slate-800/95 rounded-2xl border border-blue-300 dark:border-blue-700 shadow-lg space-y-2.5 animate-in fade-in zoom-in-95 duration-100">
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700/80 pb-1.5">
+          <span className="text-[11px] font-black text-blue-700 dark:text-blue-400 flex items-center gap-1.5">
+            <Link2 className="w-3.5 h-3.5" />
+            <span>{editingTargetLink ? "Chỉnh sửa đường liên kết" : "Chèn đường liên kết"}</span>
+          </span>
+          <span className="text-[10px] text-slate-400 font-medium">(Chuẩn Google Docs / Sheets)</span>
+        </div>
+
+        <div className="space-y-2">
+          <div className="space-y-1">
+            <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase">
+              Văn bản (Tên hiển thị):
+            </label>
+            <Input
+              type="text"
+              placeholder="Văn bản hiển thị (vd: Slide câu 63, Ảnh lỗi, Minh chứng...)"
+              value={linkTitle}
+              onChange={(e) => setLinkTitle(e.target.value)}
+              className="bg-slate-50 dark:bg-slate-900 rounded-xl text-xs h-8 font-semibold border-slate-200 dark:border-slate-700"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase">
+              Đường liên kết (URL):
+            </label>
+            <Input
+              type="text"
+              placeholder="Tìm kiếm hoặc dán đường liên kết (https://docs.google.com/...)"
+              value={newLinkUrl}
+              onChange={(e) => setNewLinkUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleSaveLinkToField(fieldName);
+                }
+              }}
+              className="bg-slate-50 dark:bg-slate-900 rounded-xl text-xs h-8 font-semibold border-slate-200 dark:border-slate-700"
+              autoFocus
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setActiveLinkField(null);
+              setEditingTargetLink(null);
+              setLinkTitle("");
+              setNewLinkUrl("");
+            }}
+            className="text-xs h-7.5 px-3 rounded-xl font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100"
+          >
+            Hủy
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => handleSaveLinkToField(fieldName)}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-black text-xs h-7.5 px-4 rounded-xl shadow-xs"
+          >
+            {editingTargetLink ? "Cập nhật" : "Áp dụng"}
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderExtractedLinkCards = (fieldName: string, value: string, readOnly: boolean) => {
+    const extractedLinks = extractRichLinks(value);
+    if (extractedLinks.length === 0) return null;
+    return (
+      <div className="space-y-1.5 pt-0.5">
+        {extractedLinks.map((item: ExtractedLinkItem, idx: number) => {
+          const isCopied = copiedUrl === item.url;
+          return (
+            <div
+              key={idx}
+              className="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200/90 dark:border-slate-700 shadow-sm p-1.5 sm:p-2 flex items-center justify-between gap-2 transition-all hover:border-blue-300 dark:hover:border-blue-700"
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center flex-shrink-0 text-slate-600 dark:text-slate-300">
+                  <Globe className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline truncate block"
+                    title={item.url}
+                  >
+                    {item.title}
+                  </a>
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500 truncate block">
+                    {item.url}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 flex-shrink-0">
+                <a
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition"
+                  title="Mở đường liên kết trong tab mới"
+                  aria-label={`Mở đường liên kết: ${item.title}`}
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyLinkUrl(item.url)}
+                  className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition"
+                  title="Sao chép đường liên kết"
+                  aria-label={`Sao chép đường liên kết: ${item.title}`}
+                >
+                  {isCopied ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => handleStartEditLink(fieldName, item)}
+                    className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition"
+                    title="Chỉnh sửa đường liên kết"
+                    aria-label={`Chỉnh sửa đường liên kết: ${item.title}`}
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteLinkFromField(fieldName, item)}
+                    className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg transition"
+                    title="Xóa đường liên kết"
+                    aria-label={`Xóa đường liên kết: ${item.title}`}
+                  >
+                    <Unlink className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   // Helper render ô nhập với tính năng chèn link Google Sheets chuẩn
   const renderRichInputField = (
     fieldName: string,
@@ -435,12 +696,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     minRows: number = 2,
     theme: "blue" | "rose" | "slate" = "slate"
   ) => {
-    const isEditingLink = activeLinkField === fieldName;
-    const extractedLinks = extractRichLinks(value);
     const dynamicRows = calculateRows(value, minRows);
 
     let labelColor = "text-slate-800 dark:text-slate-200";
-    let btnColor = "text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 border-blue-200/70 dark:border-blue-800";
     let textareaBorder = "border-slate-200 dark:border-slate-700 focus-visible:ring-blue-400";
 
     if (theme === "blue") {
@@ -448,7 +706,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       textareaBorder = "border-blue-200 dark:border-blue-900 focus-visible:ring-blue-400";
     } else if (theme === "rose") {
       labelColor = "text-rose-900 dark:text-rose-300";
-      btnColor = "text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 border-rose-200/70 dark:border-rose-800";
       textareaBorder = "border-rose-200 dark:border-rose-800 focus-visible:ring-rose-400";
     }
 
@@ -458,104 +715,11 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           <label className={`text-xs font-extrabold uppercase tracking-wider ${labelColor}`}>
             {label}
           </label>
-          {!readOnly && (
-            <button
-              type="button"
-              onClick={() => {
-                if (isEditingLink) {
-                  setActiveLinkField(null);
-                  setEditingTargetLink(null);
-                  setLinkTitle("");
-                  setNewLinkUrl("");
-                } else {
-                  setActiveLinkField(fieldName);
-                  setEditingTargetLink(null);
-                  setLinkTitle("");
-                  setNewLinkUrl("");
-                }
-              }}
-              className={`text-[11px] font-bold hover:underline flex items-center gap-1 px-2.5 py-0.5 rounded-lg border ${btnColor} transition`}
-            >
-              <span>{isEditingLink ? "Đóng" : "+ Chèn Link"}</span>
-              <Link2 className="w-3 h-3" />
-            </button>
-          )}
+          {renderLinkToggleButton(fieldName, readOnly, theme)}
         </div>
 
-        {/* Khung Chèn / Sửa Link Chuẩn Giao Diện Google Sheets */}
-        {isEditingLink && (
-          <div className="p-3 bg-white dark:bg-slate-800/95 rounded-2xl border border-blue-300 dark:border-blue-700 shadow-lg space-y-2.5 animate-in fade-in zoom-in-95 duration-100">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700/80 pb-1.5">
-              <span className="text-[11px] font-black text-blue-700 dark:text-blue-400 flex items-center gap-1.5">
-                <Link2 className="w-3.5 h-3.5" />
-                <span>{editingTargetLink ? "Chỉnh sửa đường liên kết" : "Chèn đường liên kết"}</span>
-              </span>
-              <span className="text-[10px] text-slate-400 font-medium">(Chuẩn Google Docs / Sheets)</span>
-            </div>
+        {renderLinkEditorPanel(fieldName)}
 
-            <div className="space-y-2">
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase">
-                  Văn bản (Tên hiển thị):
-                </label>
-                <Input
-                  type="text"
-                  placeholder="Văn bản hiển thị (vd: Slide câu 63, Ảnh lỗi, Minh chứng...)"
-                  value={linkTitle}
-                  onChange={(e) => setLinkTitle(e.target.value)}
-                  className="bg-slate-50 dark:bg-slate-900 rounded-xl text-xs h-8 font-semibold border-slate-200 dark:border-slate-700"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase">
-                  Đường liên kết (URL):
-                </label>
-                <Input
-                  type="text"
-                  placeholder="Tìm kiếm hoặc dán đường liên kết (https://docs.google.com/...)"
-                  value={newLinkUrl}
-                  onChange={(e) => setNewLinkUrl(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleSaveLinkToField(fieldName);
-                    }
-                  }}
-                  className="bg-slate-50 dark:bg-slate-900 rounded-xl text-xs h-8 font-semibold border-slate-200 dark:border-slate-700"
-                  autoFocus
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setActiveLinkField(null);
-                  setEditingTargetLink(null);
-                  setLinkTitle("");
-                  setNewLinkUrl("");
-                }}
-                className="text-xs h-7.5 px-3 rounded-xl font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100"
-              >
-                Hủy
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => handleSaveLinkToField(fieldName)}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-black text-xs h-7.5 px-4 rounded-xl shadow-xs"
-              >
-                {editingTargetLink ? "Cập nhật" : "Áp dụng"}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {/* Textarea mượt mà, hỗ trợ cuộn tự nhiên trên mọi thiết bị */}
         <Textarea
           value={value}
           onChange={(e) => setValue(e.target.value)}
@@ -569,97 +733,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           }`}
         />
 
-        {/* Thanh xem trước Link chuẩn Google Sheets (Pill card với Globe, Copy, Sửa, Xóa) */}
-        {extractedLinks.length > 0 && (
-          <div className="space-y-1.5 pt-0.5">
-            {extractedLinks.map((item: ExtractedLinkItem, idx: number) => {
-              const isCopied = copiedUrl === item.url;
-              return (
-                <div
-                  key={idx}
-                  className="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200/90 dark:border-slate-700 shadow-sm p-1.5 sm:p-2 flex items-center justify-between gap-2 transition-all hover:border-blue-300 dark:hover:border-blue-700"
-                >
-                  {/* Cột trái: Biểu tượng Globe + Tên + URL rút gọn */}
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <div className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center flex-shrink-0 text-slate-600 dark:text-slate-300">
-                      <Globe className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline truncate block"
-                        title={item.url}
-                      >
-                        {item.title}
-                      </a>
-                      <span className="text-[10px] text-slate-400 dark:text-slate-500 truncate block">
-                        {item.url}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Cột phải: Các nút thao tác chuẩn Google Sheets (Mở, Copy, Sửa, Xóa) */}
-                  <div className="flex items-center gap-1 flex-shrink-0">
-                    {/* Nút Mở tab mới */}
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition"
-                      title="Mở đường liên kết trong tab mới"
-                      aria-label={`Mở đường liên kết: ${item.title}`}
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-
-                    {/* Nút Sao chép link */}
-                    <button
-                      type="button"
-                      onClick={() => handleCopyLinkUrl(item.url)}
-                      className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition"
-                      title="Sao chép đường liên kết"
-                      aria-label={`Sao chép đường liên kết: ${item.title}`}
-                    >
-                      {isCopied ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-
-                    {/* Nút Chỉnh sửa link */}
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        onClick={() => handleStartEditLink(fieldName, item)}
-                        className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition"
-                        title="Chỉnh sửa đường liên kết"
-                        aria-label={`Chỉnh sửa đường liên kết: ${item.title}`}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-
-                    {/* Nút Xóa link */}
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteLinkFromField(fieldName, item)}
-                        className="p-1.5 text-slate-600 dark:text-slate-300 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg transition"
-                        title="Xóa đường liên kết"
-                        aria-label={`Xóa đường liên kết: ${item.title}`}
-                      >
-                        <Unlink className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+        {renderExtractedLinkCards(fieldName, value, readOnly)}
       </div>
     );
   };
@@ -1068,53 +1142,81 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               {/* CỘT PHẢI: KHU VỰC BẮT LỖI QC */}
               <div className="space-y-3 bg-rose-50/40 dark:bg-rose-950/20 p-3.5 rounded-2xl border border-rose-100/90 dark:border-rose-900/60 flex flex-col justify-between">
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b border-rose-200/60 dark:border-rose-800 pb-2">
+                  <div className="flex items-center justify-between border-b border-rose-200/60 dark:border-rose-800 pb-2 gap-2">
                     <h3 className="text-xs sm:text-sm font-extrabold text-rose-800 dark:text-rose-300 uppercase tracking-wider flex items-center gap-2">
                       <AlertOctagon className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                       <span>Khu vực Bắt lỗi (QC)</span>
                     </h3>
-                    {disableQCFields && (
-                      <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-100/70 dark:bg-rose-950 px-2 py-0.5 rounded-md">
-                        Chỉ đọc
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`text-[10.5px] font-black px-2 py-0.5 rounded-lg border ${
+                          totalLiveErrorCount > 0
+                            ? "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-950/70 dark:text-rose-300 dark:border-rose-800"
+                            : "bg-white text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
+                        }`}
+                      >
+                        Tổng: {totalLiveErrorCount} lỗi
                       </span>
-                    )}
+                      {disableQCFields && (
+                        <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-100/70 dark:bg-rose-950 px-2 py-0.5 rounded-md">
+                          Chỉ đọc
+                        </span>
+                      )}
+                    </div>
                   </div>
 
-                  {/* Lỗi lần 1 */}
-                  {renderRichInputField(
-                    "loi1",
-                    "Lỗi lần 1",
-                    loi1,
-                    setLoi1,
-                    disableQCFields,
-                    disableQCFields ? "Chưa ghi nhận lỗi lần 1" : "Nội dung lỗi lần 1...",
-                    2,
-                    "rose"
-                  )}
-
-                  {/* Lỗi lần 2 */}
-                  {renderRichInputField(
-                    "loi2",
-                    "Lỗi lần 2",
-                    loi2,
-                    setLoi2,
-                    disableQCFields,
-                    disableQCFields ? "Chưa ghi nhận lỗi lần 2" : "Nội dung lỗi lần 2...",
-                    2,
-                    "rose"
-                  )}
-
-                  {/* Lỗi lần 3 */}
-                  {renderRichInputField(
-                    "loi3",
-                    "Lỗi lần 3",
-                    loi3,
-                    setLoi3,
-                    disableQCFields,
-                    disableQCFields ? "Chưa ghi nhận lỗi lần 3" : "Nội dung lỗi lần 3...",
-                    2,
-                    "rose"
-                  )}
+                  {/* Khung Lỗi lần 1, 2, 3 tách riêng Số tỷ lệ (X/Y) và Nội dung chi tiết */}
+                  {[
+                    {
+                      fieldName: "loi1",
+                      label: "Lỗi lần 1",
+                      ratio: loi1Ratio,
+                      setRatio: setLoi1Ratio,
+                      detail: loi1Detail,
+                      setDetail: setLoi1Detail,
+                    },
+                    {
+                      fieldName: "loi2",
+                      label: "Lỗi lần 2",
+                      ratio: loi2Ratio,
+                      setRatio: setLoi2Ratio,
+                      detail: loi2Detail,
+                      setDetail: setLoi2Detail,
+                    },
+                    {
+                      fieldName: "loi3",
+                      label: "Lỗi lần 3",
+                      ratio: loi3Ratio,
+                      setRatio: setLoi3Ratio,
+                      detail: loi3Detail,
+                      setDetail: setLoi3Detail,
+                    },
+                  ].map((errItem) => (
+                    <QcErrorBox
+                      key={errItem.fieldName}
+                      label={errItem.label}
+                      ratio={errItem.ratio}
+                      detail={errItem.detail}
+                      onRatioChange={(v) => {
+                        setActionError(null);
+                        errItem.setRatio(v);
+                      }}
+                      onDetailChange={(v) => {
+                        setActionError(null);
+                        errItem.setDetail(v);
+                      }}
+                      readOnly={disableQCFields}
+                      detailPlaceholder={
+                        disableQCFields
+                          ? `Chưa ghi nhận ${errItem.label.toLowerCase()}`
+                          : `Nội dung ${errItem.label.toLowerCase()} (VD: C46: Sai đáp án...)`
+                      }
+                      minRows={2}
+                      headerAction={renderLinkToggleButton(errItem.fieldName, disableQCFields, "rose")}
+                      topSlot={renderLinkEditorPanel(errItem.fieldName)}
+                      bottomSlot={renderExtractedLinkCards(errItem.fieldName, errItem.detail, disableQCFields)}
+                    />
+                  ))}
 
                   {/* Phản hồi của QC */}
                   {renderRichInputField(
@@ -1149,6 +1251,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Thông báo lỗi / cảnh báo nổi sát thanh hành động để QC không bao giờ bỏ sót */}
+          {actionError && (
+            <div className="px-4 py-2 bg-rose-50 dark:bg-rose-950/80 border-t border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-extrabold flex items-center gap-2 flex-shrink-0">
+              <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{actionError}</span>
+            </div>
+          )}
 
           {/* HÀNG NÚT HÀNH ĐỘNG CỐ ĐỊNH Ở ĐÁY DIALOG (LUÔN NHÌN THẤY 100% TRÊN MỌI THIẾT BỊ) */}
           <div className="p-3 sm:p-4 border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 flex-shrink-0 z-30 shadow-lg">

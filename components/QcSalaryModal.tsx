@@ -15,7 +15,7 @@ import {
   getQcTaskIdentity,
   getVal,
   normalizeMonthStr,
-  parseQcErrorCount,
+  sumTaskQcErrors,
   exportQcSalaryStatsToCSV,
   isTaskInQcSalaryMonth,
   isQcDone,
@@ -280,11 +280,8 @@ export const QcSalaryModal: React.FC<QcSalaryModalProps> = ({
         qcUniqueTasksMap[key] = new Map();
       }
 
-      // Tính số lỗi của bản ghi này
-      const e1 = parseQcErrorCount(getVal(task, "Lỗi lần 1"));
-      const e2 = parseQcErrorCount(getVal(task, "Lỗi lần 2"));
-      const e3 = parseQcErrorCount(getVal(task, "Lỗi lần 3"));
-      const totalItemErrors = e1 + e2 + e3;
+      // Tính số lỗi của bản ghi này theo đúng tỷ lệ X/Y dòng đầu tiên của Lỗi lần 1, 2, 3
+      const totalItemErrors = sumTaskQcErrors(task);
       const rawLoi1 = cleanStr(getVal(task, "Lỗi lần 1"));
       const rawLoi2 = cleanStr(getVal(task, "Lỗi lần 2"));
       const rawLoi3 = cleanStr(getVal(task, "Lỗi lần 3"));

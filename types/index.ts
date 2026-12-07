@@ -92,6 +92,9 @@ export interface UpdateStatusPayload {
   worker_name?: string;
   worker_email?: string;
   qc_name?: string;
+  loi_1?: string;
+  loi_2?: string;
+  loi_3?: string;
   send_email?: boolean;
   should_notify?: boolean;
   sender_role?: string;
