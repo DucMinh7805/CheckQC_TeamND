@@ -871,3 +871,162 @@ export const exportQcSalaryStatsToCSV = (
   document.body.removeChild(link);
 };
 
+export interface ParsedSheetNdRow {
+  taskTitle: string;
+  soCau: string;
+  workerName: string;
+  qcName: string;
+  linkSp: string;
+  rowCount: number;
+}
+
+const parseTsvGrid = (rawText: string): string[][] => {
+  const rows: string[][] = [];
+  let currentRow: string[] = [];
+  let currentCell = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < rawText.length; i++) {
+    const ch = rawText[i];
+    const next = rawText[i + 1];
+
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        currentCell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        currentCell += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"' && currentCell.length === 0) {
+      inQuotes = true;
+    } else if (ch === "\t") {
+      currentRow.push(currentCell.trim());
+      currentCell = "";
+    } else if (ch === "\r" && next === "\n") {
+      currentRow.push(currentCell.trim());
+      if (currentRow.some((c) => c !== "")) rows.push(currentRow);
+      currentRow = [];
+      currentCell = "";
+      i++;
+    } else if (ch === "\n" || ch === "\r") {
+      currentRow.push(currentCell.trim());
+      if (currentRow.some((c) => c !== "")) rows.push(currentRow);
+      currentRow = [];
+      currentCell = "";
+    } else {
+      currentCell += ch;
+    }
+  }
+
+  currentRow.push(currentCell.trim());
+  if (currentRow.some((c) => c !== "")) rows.push(currentRow);
+
+  return rows;
+};
+
+/**
+ * Giải mã 1 hàng copy trực tiếp từ Google Sheet ND
+ * Hỗ trợ đầy đủ cả khi copy từ cột B (Tên đề → Link sản phẩm) lẫn lỡ copy dư cột A (Môn) hoặc cột J (Link đề).
+ */
+export const parseSheetNdClipboardRow = (rawText: string): ParsedSheetNdRow | null => {
+  if (!rawText || !rawText.trim()) return null;
+
+  const rows = parseTsvGrid(rawText);
+  if (rows.length === 0) return null;
+
+  const isBoolToken = (v: string) => /^(true|false|☑|☐|✅|✓)$/i.test(v.trim());
+  const isHttpUrl = (v: string) => /^https?:\/\//i.test(v.trim());
+  const extractIntStr = (v: string) => {
+    const m = v.trim().match(/^(\d{1,5})$/);
+    return m ? m[1] : "";
+  };
+
+  for (const cols of rows) {
+    if (cols.length < 2) continue;
+
+    // 1. Khớp chuẩn 2 cột checkbox của Sheet ND: ND done (i) và QC done (i + 3)
+    for (let i = 2; i <= cols.length - 4; i++) {
+      if (isBoolToken(cols[i]) && isBoolToken(cols[i + 3])) {
+        const hasDueCol = i >= 3;
+        const taskTitle = cleanStr(hasDueCol ? cols[i - 3] : cols[0]);
+        const soCau = extractIntStr(hasDueCol ? cols[i - 1] : cols[1]);
+        const workerName = cleanStr(cols[i + 1]);
+        const qcName = cleanStr(cols[i + 2]);
+        const rawLink = cols[i + 4] || "";
+        const linkSp = isHttpUrl(rawLink) ? rawLink.trim() : "";
+
+        if (taskTitle || workerName || linkSp) {
+          return {
+            taskTitle,
+            soCau,
+            workerName,
+            qcName,
+            linkSp,
+            rowCount: rows.length,
+          };
+        }
+      }
+    }
+
+    // 2. Fallback: chỉ có 1 cột checkbox ND done (VD: QC copy thiếu cột QC done & Link)
+    for (let i = 2; i <= cols.length - 2; i++) {
+      if (isBoolToken(cols[i])) {
+        const hasDueCol = i >= 3;
+        const taskTitle = cleanStr(hasDueCol ? cols[i - 3] : cols[0]);
+        const soCau = extractIntStr(hasDueCol ? cols[i - 1] : cols[1]);
+        const workerName = cleanStr(cols[i + 1]);
+        const qcName = cleanStr(cols[i + 2] || "");
+        const linkSp = (cols.slice(i + 3).find(isHttpUrl) || "").trim();
+
+        if (taskTitle || workerName || linkSp) {
+          return {
+            taskTitle,
+            soCau,
+            workerName,
+            qcName,
+            linkSp,
+            rowCount: rows.length,
+          };
+        }
+      }
+    }
+
+    // 3. Fallback mềm: không có cột TRUE/FALSE nhưng có tab ngăn cách
+    const urlIdx = cols.findIndex(isHttpUrl);
+    const numIdx = cols.findIndex((c, idx) => idx > 0 && idx !== urlIdx && /^\d{1,5}$/.test(c.trim()));
+    const linkSp = urlIdx >= 0 ? cols[urlIdx].trim() : "";
+    const soCau = numIdx >= 0 ? cols[numIdx].trim() : "";
+    const isShortDate = (v: string) => /^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(v.trim());
+    const textBeforeNum = cols
+      .slice(0, numIdx > 0 ? numIdx : cols.length)
+      .filter((c, idx) => idx !== urlIdx && c.trim() !== "" && !isShortDate(c) && !isBoolToken(c));
+    const taskTitle = cleanStr(textBeforeNum[textBeforeNum.length - 1] || cols[0]);
+    const peopleAfterNum =
+      numIdx >= 0
+        ? cols
+            .slice(numIdx + 1)
+            .filter((c, idx) => numIdx + 1 + idx !== urlIdx && c.trim() !== "" && !isBoolToken(c) && !isHttpUrl(c))
+        : [];
+    const workerName = cleanStr(peopleAfterNum[0] || "");
+    const qcName = cleanStr(peopleAfterNum[1] || "");
+
+    if (taskTitle && (soCau || workerName || linkSp)) {
+      return {
+        taskTitle,
+        soCau,
+        workerName,
+        qcName,
+        linkSp,
+        rowCount: rows.length,
+      };
+    }
+  }
+
+  return null;
+};
+
