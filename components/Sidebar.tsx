@@ -36,9 +36,11 @@ import {
   Filter,
   PlusCircle,
   Palette,
+  Wallet,
+  ExternalLink,
 } from "lucide-react";
 import { exportTasksToCSV } from "@/lib/helpers";
-import { ThemeAccent } from "@/types";
+import { AdvancedFilterType, ThemeAccent } from "@/types";
 import { NotificationCenter } from "./NotificationCenter";
 import Image from "next/image";
 
@@ -336,8 +338,8 @@ export const Sidebar: React.FC<{ inDrawer?: boolean; onCloseDrawer?: () => void 
             </label>
             <Select
               value={advancedFilter}
-              onValueChange={(val: any) => {
-                if (val) setAdvancedFilter(val);
+              onValueChange={(val) => {
+                if (val) setAdvancedFilter(val as AdvancedFilterType);
               }}
             >
               <SelectTrigger className="w-full bg-amber-50/50 dark:bg-amber-950/20 font-bold text-xs py-1.5 h-8.5 rounded-xl border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-300">
@@ -370,6 +372,22 @@ export const Sidebar: React.FC<{ inDrawer?: boolean; onCloseDrawer?: () => void 
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>Xuất Báo Cáo Excel (CSV)</span>
           </Button>
+
+          {/* Nút Mở Trang Quỹ AI (Tab riêng /quy-ai) */}
+          <a
+            href="/quy-ai"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => {
+              if (onCloseDrawer) onCloseDrawer();
+            }}
+            aria-label="Mở trang Quản lý & Đóng Quỹ AI trong tab mới"
+            className="w-full py-2 h-8.5 text-xs font-black border border-teal-300 dark:border-teal-700 text-teal-800 dark:text-teal-300 bg-teal-50/70 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-900/50 rounded-xl flex items-center justify-center gap-1.5 transition shadow-xs hover:shadow-sm hover:-translate-y-0.5 active:translate-y-0"
+          >
+            <Wallet className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+            <span>Quỹ AI Hàng Tháng</span>
+            <ExternalLink className="w-3 h-3 opacity-70" />
+          </a>
 
           {/* Nút Làm Mới Dữ Liệu */}
           <Button

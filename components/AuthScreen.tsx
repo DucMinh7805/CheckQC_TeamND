@@ -55,7 +55,7 @@ export const AuthScreen: React.FC = () => {
     setErrorMessage("");
     try {
       await fetchUsersForLogin();
-    } catch (e: any) {
+    } catch {
       setErrorMessage("Lỗi kết nối máy chủ Google! Vui lòng thử lại.");
     }
   };

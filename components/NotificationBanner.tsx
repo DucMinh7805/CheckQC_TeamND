@@ -12,16 +12,14 @@ import { Badge } from "@/components/ui/badge";
 export const NotificationBanner: React.FC = () => {
   const { currentUser, appData, setEditingTask, impersonatedRole } = useApp();
   const [activeBanner, setActiveBanner] = useState<AppNotification | null>(null);
-  const [hasPermission, setHasPermission] = useState<boolean>(true);
+  const [hasPermission, setHasPermission] = useState<boolean>(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      return Notification.permission === "granted";
+    }
+    return true;
+  });
   const seenSignaturesRef = useRef<Set<string>>(new Set());
   const isInitialLoadRef = useRef<boolean>(true);
-
-  // Kiểm tra quyền thông báo trên thiết bị
-  useEffect(() => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      setHasPermission(Notification.permission === "granted");
-    }
-  }, []);
 
   const handleRequestPermission = async () => {
     const granted = await soundService.requestNotificationPermission();

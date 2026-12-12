@@ -62,28 +62,33 @@ export const QcSalaryModal: React.FC<QcSalaryModalProps> = ({
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
   // Đơn giá tính lương QC (Đơn vị: VNĐ)
-  const [ratePerQuestion, setRatePerQuestion] = useState<number>(0);
-  const [ratePerError, setRatePerError] = useState<number>(0);
-  const [isEditingRates, setIsEditingRates] = useState<boolean>(false);
-
-  // Khởi tạo đơn giá từ Server (Google Sheet) hoặc localStorage khi mở
-  useEffect(() => {
-    if (appConfig) {
-      if (appConfig.qc_salary_rate_question !== undefined) {
-        setRatePerQuestion(Number(appConfig.qc_salary_rate_question) || 0);
-      }
-      if (appConfig.qc_salary_rate_error !== undefined) {
-        setRatePerError(Number(appConfig.qc_salary_rate_error) || 0);
-      }
-    } else {
+  const [qRateOverride, setQRateOverride] = useState<number | null>(null);
+  const [eRateOverride, setERateOverride] = useState<number | null>(null);
+  const ratePerQuestion = useMemo(() => {
+    if (qRateOverride !== null) return qRateOverride;
+    if (appConfig?.qc_salary_rate_question !== undefined) return Number(appConfig.qc_salary_rate_question) || 0;
+    if (typeof window !== "undefined") {
       try {
-        const savedQRate = localStorage.getItem("qc_salary_rate_question");
-        const savedERate = localStorage.getItem("qc_salary_rate_error");
-        if (savedQRate !== null) setRatePerQuestion(Number(savedQRate) || 0);
-        if (savedERate !== null) setRatePerError(Number(savedERate) || 0);
-      } catch (e) {}
+        const saved = localStorage.getItem("qc_salary_rate_question");
+        if (saved !== null) return Number(saved) || 0;
+      } catch {}
     }
-  }, [appConfig]);
+    return 0;
+  }, [qRateOverride, appConfig]);
+  const ratePerError = useMemo(() => {
+    if (eRateOverride !== null) return eRateOverride;
+    if (appConfig?.qc_salary_rate_error !== undefined) return Number(appConfig.qc_salary_rate_error) || 0;
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("qc_salary_rate_error");
+        if (saved !== null) return Number(saved) || 0;
+      } catch {}
+    }
+    return 0;
+  }, [eRateOverride, appConfig]);
+  const setRatePerQuestion = setQRateOverride;
+  const setRatePerError = setERateOverride;
+  const [isEditingRates, setIsEditingRates] = useState<boolean>(false);
 
   // Kỳ phụ như 8.1/2026 vẫn hiển thị để đối chiếu đề tồn; cùng dữ liệu đó
   // được helper cộng vào lương tháng kế tiếp. Sắp xếp tháng mới nhất lên trên cùng.
@@ -102,7 +107,7 @@ export const QcSalaryModal: React.FC<QcSalaryModalProps> = ({
     return currentUser?.name
       ? `qc_salary_selected_month_${cleanStr(currentUser.name)}`
       : "qc_salary_selected_month";
-  }, [currentUser?.name]);
+  }, [currentUser]);
 
   useEffect(() => {
     if (selectedMonth) return;
@@ -111,15 +116,19 @@ export const QcSalaryModal: React.FC<QcSalaryModalProps> = ({
       saved =
         localStorage.getItem(qcSalaryMonthStorageKey) ||
         localStorage.getItem("qc_salary_selected_month");
-    } catch (e) {}
+    } catch {}
 
+    let nextMonth = "";
     if (saved && (saved === "ALL" || allAvailableSalaryMonths.includes(saved))) {
-      setSelectedMonth(saved);
+      nextMonth = saved;
     } else if (selectedAssignmentMonth) {
-      setSelectedMonth(selectedAssignmentMonth);
+      nextMonth = selectedAssignmentMonth;
     } else if (allAvailableSalaryMonths.length > 0) {
-      setSelectedMonth(allAvailableSalaryMonths[0]);
+      nextMonth = allAvailableSalaryMonths[0];
     }
+    if (!nextMonth) return;
+    const t = setTimeout(() => setSelectedMonth(nextMonth), 0);
+    return () => clearTimeout(t);
   }, [selectedMonth, selectedAssignmentMonth, allAvailableSalaryMonths, qcSalaryMonthStorageKey]);
 
   const handleSalaryMonthChange = (newMonth: string) => {
@@ -393,7 +402,7 @@ export const QcSalaryModal: React.FC<QcSalaryModalProps> = ({
         item.totalErrorsChecked * (ratePerError || 0);
     });
 
-    let result = qcUsers.map((u) => dataMap[cleanStr(u.name).toLowerCase()]).filter(Boolean);
+    const result = qcUsers.map((u) => dataMap[cleanStr(u.name).toLowerCase()]).filter(Boolean);
     Object.keys(dataMap).forEach((k) => {
       if (!qcUsers.some((u) => cleanStr(u.name).toLowerCase() === k)) {
         result.push(dataMap[k]);

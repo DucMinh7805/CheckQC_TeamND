@@ -46,18 +46,24 @@ import {
 export const NotificationCenter: React.FC = () => {
   const { currentUser, appData, setEditingTask, impersonatedRole } = useApp();
   const [isOpen, setIsOpen] = useState<boolean>(false);
-  const [readIds, setReadIds] = useState<string[]>([]);
+  const [readOverrides, setReadOverrides] = useState<Record<string, string[]>>({});
   const [filterType, setFilterType] = useState<"ALL" | "UNREAD" | "ERROR">("ALL");
 
-  // Tải danh sách ID đã đọc từ localStorage
-  useEffect(() => {
+  const userKey = currentUser?.name || "";
+  const readIds = useMemo<string[]>(() => {
+    if (readOverrides[userKey]) return readOverrides[userKey];
+    if (typeof window === "undefined" || !userKey) return [];
     try {
-      const saved = localStorage.getItem(`qc_read_notifs_${currentUser?.name}`);
-      if (saved) {
-        setReadIds(JSON.parse(saved));
-      }
-    } catch (e) {}
-  }, [currentUser]);
+      const saved = localStorage.getItem(`qc_read_notifs_${userKey}`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  }, [readOverrides, userKey]);
+
+  const setReadIds = (updated: string[]) => {
+    setReadOverrides((prev) => ({ ...prev, [userKey]: updated }));
+  };
 
   // Tạo danh sách thông báo thông minh dựa trên dữ liệu thật của hệ thống
   const rawNotifications: AppNotification[] = useMemo(() => {

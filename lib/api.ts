@@ -12,6 +12,7 @@ export const FALLBACK_DIRECT_API =
 /**
  * Gửi yêu cầu GET để lấy dữ liệu với proxy và fallback tự động
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function fetchAppData(primaryUrl = PRIMARY_API, fallbackUrl = FALLBACK_DIRECT_API): Promise<any> {
   try {
     const res = await fetch(primaryUrl, { cache: "no-store" });
@@ -34,16 +35,24 @@ export async function fetchAppData(primaryUrl = PRIMARY_API, fallbackUrl = FALLB
 /**
  * Gửi yêu cầu POST để ghi dữ liệu / lưu cấu hình
  */
-export async function postAppData(payload: any, primaryUrl = PRIMARY_API): Promise<any> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function postAppData(payload: Record<string, unknown>, primaryUrl = PRIMARY_API): Promise<any> {
   try {
     const res = await fetch(primaryUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    if (res.ok) return await res.json();
-  } catch (e) {
+    if (res.ok) {
+      const json = await res.json();
+      if (json && json.status === "error") {
+        throw new Error(json.message || "Máy chủ báo lỗi khi xử lý dữ liệu!");
+      }
+      return json;
+    }
+  } catch (e: unknown) {
     console.warn("Proxy POST lỗi:", e);
+    if (e instanceof Error && e.message) throw e;
   }
   throw new Error("Không thể lưu dữ liệu lên máy chủ!");
 }

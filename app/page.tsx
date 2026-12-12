@@ -14,7 +14,7 @@
  * ============================================================================
  */
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { useApp } from "@/context/AppContext";
 import { AuthScreen } from "@/components/AuthScreen";
 import { Sidebar } from "@/components/Sidebar";
@@ -33,6 +33,8 @@ import { AssignmentDashboard } from "@/components/AssignmentDashboard";
 import { NotificationModal } from "@/components/NotificationModal";
 import { FileCheck, Layers, Bell } from "lucide-react";
 
+const emptySubscribe = () => () => {};
+
 export default function HomePage() {
   const {
     currentUser,
@@ -47,27 +49,26 @@ export default function HomePage() {
     adminActiveTab,
     setAdminActiveTab,
   } = useApp();
-  const [isMounted, setIsMounted] = useState<boolean>(false);
+  const isMounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const [showBackToTop, setShowBackToTop] = useState<boolean>(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState<boolean>(false);
 
   // Tự động mở Modal Thông Báo & Nhắc Việc 1 lần khi vừa vào Web
   useEffect(() => {
-    if (currentUser?.name) {
-      const hasShown = sessionStorage.getItem(`qc_welcome_modal_${currentUser.name}`);
-      if (!hasShown) {
-        setIsNotificationModalOpen(true);
-        sessionStorage.setItem(`qc_welcome_modal_${currentUser.name}`, "true");
-      }
-    }
-  }, [currentUser]);
+    if (!currentUser?.name) return;
+    const hasShown = sessionStorage.getItem(`qc_welcome_modal_${currentUser.name}`);
+    if (hasShown) return;
+    sessionStorage.setItem(`qc_welcome_modal_${currentUser.name}`, "true");
+    const timer = setTimeout(() => {
+      setIsNotificationModalOpen(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [currentUser?.name]);
 
   const mainContentRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    setIsMounted(true);
-
     const handleScroll = () => {
       const scrollPos = mainContentRef.current?.scrollTop || window.scrollY || 0;
       if (scrollPos > 280) {

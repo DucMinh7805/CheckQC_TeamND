@@ -41,10 +41,10 @@ export async function GET(req: NextRequest) {
         Expires: "0",
       },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Lỗi Server Proxy GET:", error);
     return NextResponse.json(
-      { status: "error", message: error.message || "Lỗi kết nối máy chủ Google" },
+      { status: "error", message: error instanceof Error ? error.message : "Lỗi kết nối máy chủ Google" },
       { status: 500 }
     );
   }
@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    const timeoutId = setTimeout(() => controller.abort(), 45000);
 
     const res = await fetch(GOOGLE_SCRIPT_URL, {
       method: "POST",
@@ -73,12 +73,10 @@ export async function POST(req: NextRequest) {
     }
 
     const data = await res.json();
+    const isAiAction = String(body?.action || "").startsWith("AI_");
     
-    // Nếu có subscriptions trả về từ Apps Script (Web Push)
-    if (data.subscriptions && Array.isArray(data.subscriptions)) {
-      const isWorkerSaving = body.sender_role === "WORKER" || (body.nd_phan_hoi && !body.loi_1 && !body.loi_2 && !body.loi_3 && !body.qc_phan_hoi);
-      const isQCSaving = !isWorkerSaving;
-
+    // Nếu có subscriptions trả về từ Apps Script (Web Push) cho luồng QC Task
+    if (!isAiAction && data.subscriptions && Array.isArray(data.subscriptions)) {
       let targetNames: string[] = [];
       let title = "";
       let message = "";
@@ -108,7 +106,7 @@ export async function POST(req: NextRequest) {
             message = `QC ${body.qc_name || ""} đánh dấu lỗi / cần làm lại.`;
           } else {
             title = `[QC Cập Nhật] ${body.task_title || "Đề bài"}`;
-            let details: string[] = [];
+            const details: string[] = [];
             if (body.loi_1) details.push(`Lỗi 1: ${body.loi_1}`);
             if (body.loi_2) details.push(`Lỗi 2: ${body.loi_2}`);
             if (body.loi_3) details.push(`Lỗi 3: ${body.loi_3}`);
@@ -125,7 +123,7 @@ export async function POST(req: NextRequest) {
       }
 
       // Gửi Web Push tới tất cả các thiết bị của người dùng mục tiêu
-      data.subscriptions.forEach((subObj: any) => {
+      data.subscriptions.forEach((subObj: { name?: string; role?: string; subscription?: Parameters<typeof sendWebPush>[0] }) => {
         const subName = (subObj.name || "").toLowerCase().replace(/\s/g, "");
         const subRole = (subObj.role || "").toUpperCase();
         
@@ -150,10 +148,10 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(data);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Lỗi Server Proxy POST:", error);
     return NextResponse.json(
-      { status: "error", message: error.message || "Lỗi ghi dữ liệu" },
+      { status: "error", message: error instanceof Error ? error.message : "Lỗi ghi dữ liệu" },
       { status: 500 }
     );
   }

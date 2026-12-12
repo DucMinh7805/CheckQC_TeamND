@@ -27,10 +27,10 @@ export async function POST(req: NextRequest) {
 
     const data = await res.json();
     return NextResponse.json(data);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Lỗi Server Proxy Subscribe:", error);
     return NextResponse.json(
-      { status: "error", message: error.message || "Lỗi ghi dữ liệu subscription" },
+      { status: "error", message: error instanceof Error ? error.message : "Lỗi ghi dữ liệu subscription" },
       { status: 500 }
     );
   }

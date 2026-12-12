@@ -109,7 +109,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     return currentUser?.name
       ? `qc_last_month_${cleanStr(currentUser.name).toLowerCase()}`
       : "qc_last_custom_month";
-  }, [currentUser?.name]);
+  }, [currentUser]);
 
   // Khởi tạo các giá trị mặc định khi mở modal (Chỉ chạy 1 lần khi mở, không bao giờ reset khi đang gõ)
   useEffect(() => {
@@ -291,7 +291,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
       send_email: sendEmail && !!workerEmail,
     };
 
-    const res = await createNewTask(payload as any);
+    const res = await createNewTask(payload);
     setIsSubmitting(false);
 
     if (res.success) {

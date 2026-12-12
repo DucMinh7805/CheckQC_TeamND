@@ -35,7 +35,12 @@ import {
   QcPersonalStats,
   TeamQuestionTotals,
   DeleteTaskPayload,
+  AiFundData,
+  AiBillingPeriod,
+  AiBankSettings,
+  AppConfigMap,
 } from "@/types";
+import { DEFAULT_AI_BANK_SETTINGS } from "@/lib/ai-fund";
 import {
   cleanStr,
   getVal,
@@ -87,8 +92,11 @@ interface AppContextType {
   qcQuestionStats: QCQuestionStatItem[];
   teamQuestionTotals: TeamQuestionTotals;
   adminActiveTab: "TASKS" | "ASSIGNMENT_REPORT";
-  appConfig: Record<string, any> | null;
-  saveConfigToServer: (key: string, value: any) => Promise<boolean>;
+  appConfig: AppConfigMap | null;
+  aiFund: AiFundData;
+  aiPeriods: AiBillingPeriod[];
+  aiBankSettings: AiBankSettings;
+  saveConfigToServer: (key: string, value: unknown) => Promise<boolean>;
   setAdminActiveTab: (tab: "TASKS" | "ASSIGNMENT_REPORT") => void;
   setImpersonatedRole: (role: "ADMIN" | "QC" | "WORKER" | null) => void;
   setEditingTask: (task: TaskItem | null) => void;
@@ -136,7 +144,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
   const [impersonatedRole, setImpersonatedRole] = useState<"ADMIN" | "QC" | "WORKER" | null>(null);
 
-  const [appConfig, setAppConfig] = useState<Record<string, any> | null>(null);
+  const [appConfig, setAppConfig] = useState<AppConfigMap | null>(null);
+  const [aiFund, setAiFund] = useState<AiFundData>({ payments: [], sources: [] });
 
   const applyAccentCSS = useCallback((accent: ThemeAccent) => {
     const accents: ThemeAccent[] = ["blue", "indigo", "purple", "emerald", "rose", "amber"];
@@ -146,74 +155,89 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Khởi tạo đọc bộ nhớ đệm (Cache) khi khởi động
   useEffect(() => {
-    try {
-      const savedAuth = localStorage.getItem("qc_auth");
-      let parsedUserName = "";
-      if (savedAuth) {
-        const user = JSON.parse(savedAuth);
-        if (user && user.name) {
-          setCurrentUser(user);
-          parsedUserName = user.name;
-        }
-      }
-      const cachedUsers = localStorage.getItem("qc_users_cache");
-      if (cachedUsers) {
-        try {
-          const parsed = JSON.parse(cachedUsers);
-          if (Array.isArray(parsed) && parsed.length > 0) setListUsers(parsed);
-        } catch (e) {}
-      }
-      const cachedData = localStorage.getItem("qc_app_data_cache");
-      if (cachedData) {
-        try {
-          const parsed = JSON.parse(cachedData);
-          if (Array.isArray(parsed) && parsed.length > 0) setAppData(parsed);
-        } catch (e) {}
-      }
-      const cachedMonthly = localStorage.getItem("qc_monthly_assignments_cache");
-      if (cachedMonthly) {
-        try {
-          const parsed = JSON.parse(cachedMonthly);
-          if (parsed && typeof parsed === "object") {
-            setMonthlyAssignments(parsed);
-            const mKeys = sortMonthsChronological(Object.keys(parsed));
-            const savedAssignMonth =
-              (parsedUserName ? localStorage.getItem(`qc_selected_assignment_month_${parsedUserName}`) : null) ||
-              localStorage.getItem("qc_selected_assignment_month");
-            if (savedAssignMonth && mKeys.includes(savedAssignMonth)) {
-              setSelectedAssignmentMonthState(savedAssignMonth);
-            } else if (mKeys.length > 0) {
-              setSelectedAssignmentMonthState(mKeys[0]);
-            }
+    const timer = setTimeout(() => {
+      try {
+        const savedAuth = localStorage.getItem("qc_auth");
+        let parsedUserName = "";
+        if (savedAuth) {
+          const user = JSON.parse(savedAuth);
+          if (user && user.name) {
+            setCurrentUser(user);
+            parsedUserName = user.name;
           }
-        } catch (e) {}
+        }
+        const cachedUsers = localStorage.getItem("qc_users_cache");
+        if (cachedUsers) {
+          try {
+            const parsed = JSON.parse(cachedUsers);
+            if (Array.isArray(parsed) && parsed.length > 0) setListUsers(parsed);
+          } catch {}
+        }
+        const cachedData = localStorage.getItem("qc_app_data_cache");
+        if (cachedData) {
+          try {
+            const parsed = JSON.parse(cachedData);
+            if (Array.isArray(parsed) && parsed.length > 0) setAppData(parsed);
+          } catch {}
+        }
+        const cachedMonthly = localStorage.getItem("qc_monthly_assignments_cache");
+        if (cachedMonthly) {
+          try {
+            const parsed = JSON.parse(cachedMonthly);
+            if (parsed && typeof parsed === "object") {
+              setMonthlyAssignments(parsed);
+              const mKeys = sortMonthsChronological(Object.keys(parsed));
+              const savedAssignMonth =
+                (parsedUserName ? localStorage.getItem(`qc_selected_assignment_month_${parsedUserName}`) : null) ||
+                localStorage.getItem("qc_selected_assignment_month");
+              if (savedAssignMonth && mKeys.includes(savedAssignMonth)) {
+                setSelectedAssignmentMonthState(savedAssignMonth);
+              } else if (mKeys.length > 0) {
+                setSelectedAssignmentMonthState(mKeys[0]);
+              }
+            }
+          } catch {}
+        }
+        const cachedConfig = localStorage.getItem("qc_app_config_cache");
+        if (cachedConfig) {
+          try {
+            const parsed = JSON.parse(cachedConfig);
+            if (parsed && typeof parsed === "object") setAppConfig(parsed);
+          } catch {}
+        }
+        const cachedAiFund = localStorage.getItem("qc_ai_fund_cache");
+        if (cachedAiFund) {
+          try {
+            const parsed = JSON.parse(cachedAiFund);
+            if (parsed && typeof parsed === "object") {
+              setAiFund({
+                payments: Array.isArray(parsed.payments) ? parsed.payments : [],
+                sources: Array.isArray(parsed.sources) ? parsed.sources : [],
+              });
+            }
+          } catch {}
+        }
+        const savedMonth =
+          (parsedUserName ? localStorage.getItem(`qc_selected_month_${parsedUserName}`) : null) ||
+          localStorage.getItem("qc_selected_month");
+        if (savedMonth) {
+          setSelectedMonthState(savedMonth);
+        }
+        const savedTheme = (localStorage.getItem("qc_theme") as "light" | "dark") || "light";
+        setTheme(savedTheme);
+        if (savedTheme === "dark") {
+          document.documentElement.classList.add("dark");
+        } else {
+          document.documentElement.classList.remove("dark");
+        }
+        const savedAccent = (localStorage.getItem("qc_accent") as ThemeAccent) || "blue";
+        setThemeAccentState(savedAccent);
+        applyAccentCSS(savedAccent);
+      } catch (e) {
+        console.error("Lỗi đọc dữ liệu từ localStorage:", e);
       }
-      const cachedConfig = localStorage.getItem("qc_app_config_cache");
-      if (cachedConfig) {
-        try {
-          const parsed = JSON.parse(cachedConfig);
-          if (parsed && typeof parsed === "object") setAppConfig(parsed);
-        } catch (e) {}
-      }
-      const savedMonth =
-        (parsedUserName ? localStorage.getItem(`qc_selected_month_${parsedUserName}`) : null) ||
-        localStorage.getItem("qc_selected_month");
-      if (savedMonth) {
-        setSelectedMonthState(savedMonth);
-      }
-      const savedTheme = (localStorage.getItem("qc_theme") as "light" | "dark") || "light";
-      setTheme(savedTheme);
-      if (savedTheme === "dark") {
-        document.documentElement.classList.add("dark");
-      } else {
-        document.documentElement.classList.remove("dark");
-      }
-      const savedAccent = (localStorage.getItem("qc_accent") as ThemeAccent) || "blue";
-      setThemeAccentState(savedAccent);
-      applyAccentCSS(savedAccent);
-    } catch (e) {
-      console.error("Lỗi đọc dữ liệu từ localStorage:", e);
-    }
+    }, 0);
+    return () => clearTimeout(timer);
   }, [applyAccentCSS]);
 
   const toggleTheme = useCallback(() => {
@@ -328,6 +352,26 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           try {
             localStorage.setItem("qc_users_cache", JSON.stringify(json.users));
           } catch (e) {}
+          setCurrentUser((prev) => {
+            if (!prev) return prev;
+            const fresh = json.users.find(
+              (u: User) => cleanStr(u.name).toLowerCase() === cleanStr(prev.name).toLowerCase()
+            );
+            if (!fresh) return prev;
+            if (
+              fresh.email !== prev.email ||
+              fresh.role !== prev.role ||
+              fresh.ai_required !== prev.ai_required ||
+              fresh.ai_package !== prev.ai_package
+            ) {
+              const updated = { ...prev, ...fresh };
+              try {
+                localStorage.setItem("qc_auth", JSON.stringify(updated));
+              } catch (e) {}
+              return updated;
+            }
+            return prev;
+          });
         }
 
         if (json.monthly_assignments && typeof json.monthly_assignments === "object") {
@@ -365,6 +409,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           } catch (e) {}
         }
 
+        if (json.ai_fund && typeof json.ai_fund === "object") {
+          const nextAiFund: AiFundData = {
+            payments: Array.isArray(json.ai_fund.payments) ? json.ai_fund.payments : [],
+            sources: Array.isArray(json.ai_fund.sources) ? json.ai_fund.sources : [],
+          };
+          setAiFund(nextAiFund);
+          try {
+            localStorage.setItem("qc_ai_fund_cache", JSON.stringify(nextAiFund));
+          } catch (e) {}
+        }
+
         const rawMonthsSheet1 = validData
           .map((t) => normalizeMonthStr(getVal(t, "ID/ tháng") || getVal(t, "ID/tháng")))
           .filter(Boolean);
@@ -382,15 +437,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           setSelectedMonthState(months[0]); // Mặc định tháng mới nhất
         }
       }
-    } catch (e: any) {
-      setError(e.message || "Lỗi tải dữ liệu!");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Lỗi tải dữ liệu!");
     } finally {
       setIsLoading(false);
     }
   }, [currentUser]);
 
   // Lưu cấu hình đơn giá lương lên server
-  const saveConfigToServer = useCallback(async (key: string, value: any) => {
+  const saveConfigToServer = useCallback(async (key: string, value: unknown) => {
     try {
       const payload = {
         action: "SAVE_CONFIG",
@@ -425,11 +480,47 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           try {
             localStorage.setItem("qc_users_cache", JSON.stringify(json.users));
           } catch (e) {}
+          setCurrentUser((prev) => {
+            if (!prev) return prev;
+            const fresh = json.users.find(
+              (u: User) => cleanStr(u.name).toLowerCase() === cleanStr(prev.name).toLowerCase()
+            );
+            if (!fresh) return prev;
+            if (
+              fresh.email !== prev.email ||
+              fresh.role !== prev.role ||
+              fresh.ai_required !== prev.ai_required ||
+              fresh.ai_package !== prev.ai_package
+            ) {
+              const updated = { ...prev, ...fresh };
+              try {
+                localStorage.setItem("qc_auth", JSON.stringify(updated));
+              } catch (e) {}
+              return updated;
+            }
+            return prev;
+          });
         }
         if (json.monthly_assignments && typeof json.monthly_assignments === "object") {
           setMonthlyAssignments(json.monthly_assignments);
           try {
             localStorage.setItem("qc_monthly_assignments_cache", JSON.stringify(json.monthly_assignments));
+          } catch (e) {}
+        }
+        if (json.config && typeof json.config === "object") {
+          setAppConfig(json.config);
+          try {
+            localStorage.setItem("qc_app_config_cache", JSON.stringify(json.config));
+          } catch (e) {}
+        }
+        if (json.ai_fund && typeof json.ai_fund === "object") {
+          const nextAiFund: AiFundData = {
+            payments: Array.isArray(json.ai_fund.payments) ? json.ai_fund.payments : [],
+            sources: Array.isArray(json.ai_fund.sources) ? json.ai_fund.sources : [],
+          };
+          setAiFund(nextAiFund);
+          try {
+            localStorage.setItem("qc_ai_fund_cache", JSON.stringify(nextAiFund));
           } catch (e) {}
         }
       }
@@ -438,11 +529,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   useEffect(() => {
     if (currentUser) {
-      loadData();
+      const initialTimer = setTimeout(() => {
+        loadData();
+      }, 0);
       const pollInterval = setInterval(() => {
         syncDataSilently();
       }, 10000);
-      return () => clearInterval(pollInterval);
+      return () => {
+        clearTimeout(initialTimer);
+        clearInterval(pollInterval);
+      };
     }
   }, [currentUser, loadData, syncDataSilently]);
 
@@ -614,14 +710,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const createNewTask = useCallback(
     async (payload: CreateTaskPayload) => {
       try {
-        const result = await postAppData(payload);
+        const result = await postAppData(payload as unknown as Record<string, unknown>);
         if (result && result.status === "success") {
           await loadData();
           return { success: true };
         }
         return { success: false, message: result?.message || "Lỗi tạo đề bài!" };
-      } catch (e: any) {
-        return { success: false, message: e.message || "Lỗi kết nối máy chủ!" };
+      } catch (e: unknown) {
+        return { success: false, message: e instanceof Error ? e.message : "Lỗi kết nối máy chủ!" };
       }
     },
     [loadData]
@@ -631,14 +727,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const saveTaskDetails = useCallback(
     async (payload: SaveTaskPayload) => {
       try {
-        const result = await postAppData(payload);
+        const result = await postAppData(payload as unknown as Record<string, unknown>);
         if (result && result.status === "success") {
           await loadData();
           return { success: true };
         }
         return { success: false, message: result?.message || "Lỗi cập nhật đề bài!" };
-      } catch (e: any) {
-        return { success: false, message: e.message || "Lỗi kết nối máy chủ!" };
+      } catch (e: unknown) {
+        return { success: false, message: e instanceof Error ? e.message : "Lỗi kết nối máy chủ!" };
       }
     },
     [loadData]
@@ -648,14 +744,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const updateTaskStatus = useCallback(
     async (payload: UpdateStatusPayload) => {
       try {
-        const result = await postAppData(payload);
+        const result = await postAppData(payload as unknown as Record<string, unknown>);
         if (result && result.status === "success") {
           await loadData();
           return { success: true };
         }
         return { success: false, message: result?.message || "Lỗi cập nhật trạng thái!" };
-      } catch (e: any) {
-        return { success: false, message: e.message || "Lỗi kết nối máy chủ!" };
+      } catch (e: unknown) {
+        return { success: false, message: e instanceof Error ? e.message : "Lỗi kết nối máy chủ!" };
       }
     },
     [loadData]
@@ -676,8 +772,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           return { success: true };
         }
         return { success: false, message: result?.message || "Lỗi cập nhật trạng thái QC Done!" };
-      } catch (e: any) {
-        return { success: false, message: e.message || "Lỗi kết nối máy chủ!" };
+      } catch (e: unknown) {
+        return { success: false, message: e instanceof Error ? e.message : "Lỗi kết nối máy chủ!" };
       }
     },
     [loadData]
@@ -718,8 +814,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           return { success: true };
         }
         return { success: false, message: result?.message || "Lỗi xóa đề bài trên máy chủ!" };
-      } catch (e: any) {
-        return { success: false, message: e.message || "Lỗi kết nối máy chủ!" };
+      } catch (e: unknown) {
+        return { success: false, message: e instanceof Error ? e.message : "Lỗi kết nối máy chủ!" };
       }
     },
     [currentUser, effectiveRole, loadData]
@@ -832,6 +928,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   }, [monthlyAssignments, selectedAssignmentMonth]);
 
+  const aiPeriods = useMemo<AiBillingPeriod[]>(() => {
+    if (appConfig && Array.isArray(appConfig.ai_periods)) {
+      return appConfig.ai_periods;
+    }
+    return [];
+  }, [appConfig]);
+
+  const aiBankSettings = useMemo<AiBankSettings>(() => {
+    if (appConfig && appConfig.ai_bank_settings && typeof appConfig.ai_bank_settings === "object") {
+      return { ...DEFAULT_AI_BANK_SETTINGS, ...appConfig.ai_bank_settings };
+    }
+    return DEFAULT_AI_BANK_SETTINGS;
+  }, [appConfig]);
+
   return (
     <AppContext.Provider
       value={{
@@ -869,6 +979,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         teamQuestionTotals,
         adminActiveTab,
         appConfig,
+        aiFund,
+        aiPeriods,
+        aiBankSettings,
         saveConfigToServer,
         setAdminActiveTab,
         setImpersonatedRole,

@@ -90,7 +90,7 @@ export const RichInputField: React.FC<RichInputFieldProps> = ({
     const rawTarget = linkItem.raw || linkItem.url || "";
     if (!rawTarget) return;
     const regex = new RegExp(`(^|\\n)?${escapeRegExp(rawTarget)}(\\n|$)?`, "g");
-    let updated = value.replace(regex, (match, p1, p2) => {
+    const updated = value.replace(regex, (match, p1, p2) => {
       if (p1 && p2) return "\n";
       return "";
     }).trim();

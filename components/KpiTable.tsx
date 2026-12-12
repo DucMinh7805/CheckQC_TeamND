@@ -43,7 +43,7 @@ export const KpiTable: React.FC = () => {
     return currentUser?.name
       ? `qc_kpi_selected_month_${cleanStr(currentUser.name)}`
       : "qc_kpi_selected_month";
-  }, [currentUser?.name]);
+  }, [currentUser]);
 
   // Khởi tạo từ tháng đã xem gần nhất trong localStorage, nếu chưa có thì ưu tiên tháng dashboard hoặc tháng mới nhất
   const [selectedKpiMonth, setSelectedKpiMonth] = useState<string>(() => {
@@ -72,27 +72,25 @@ export const KpiTable: React.FC = () => {
       let saved: string | null = null;
       try {
         saved = localStorage.getItem(kpiMonthStorageKey) || localStorage.getItem("qc_kpi_selected_month");
-      } catch (e) {}
-      if (saved && (saved === "ALL" || availableMonths.includes(saved))) {
-        setSelectedKpiMonth(saved);
-        return;
-      }
-      const matchedFromDash = availableMonths.find(
-        (m) => normalizeMonthStr(m) === normalizeMonthStr(selectedMonth)
-      );
-      setSelectedKpiMonth(matchedFromDash || (selectedMonth === "ALL" ? "ALL" : availableMonths[0]));
-      return;
+      } catch {}
+      const target =
+        saved && (saved === "ALL" || availableMonths.includes(saved))
+          ? saved
+          : availableMonths.find((m) => normalizeMonthStr(m) === normalizeMonthStr(selectedMonth)) ||
+            (selectedMonth === "ALL" ? "ALL" : availableMonths[0]);
+      const t = setTimeout(() => setSelectedKpiMonth(target), 0);
+      return () => clearTimeout(t);
     }
 
     if (prevDashboardMonthRef.current !== selectedMonth) {
       prevDashboardMonthRef.current = selectedMonth;
-      if (selectedMonth === "ALL") {
-        setSelectedKpiMonth("ALL");
-      } else {
-        const matched = availableMonths.find(
-          (m) => normalizeMonthStr(m) === normalizeMonthStr(selectedMonth)
-        );
-        if (matched) setSelectedKpiMonth(matched);
+      const next =
+        selectedMonth === "ALL"
+          ? "ALL"
+          : availableMonths.find((m) => normalizeMonthStr(m) === normalizeMonthStr(selectedMonth));
+      if (next) {
+        const t = setTimeout(() => setSelectedKpiMonth(next), 0);
+        return () => clearTimeout(t);
       }
     }
   }, [selectedMonth, availableMonths, kpiMonthStorageKey]);
@@ -101,22 +99,19 @@ export const KpiTable: React.FC = () => {
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
 
   // Cấu hình đơn giá lương cho 7 loại đề Nội Dung (Đơn vị: VNĐ/câu)
-  const [rates, setRates] = useState<NdRates>(DEFAULT_RATES);
-  const [isEditingRates, setIsEditingRates] = useState<boolean>(false);
-
-  // Đọc đơn giá từ Server (Google Sheet) hoặc localStorage khi khởi động
-  useEffect(() => {
-    if (appConfig && appConfig.nd_salary_rates) {
-      setRates(appConfig.nd_salary_rates);
-    } else {
+  const [ratesOverride, setRatesOverride] = useState<NdRates | null>(null);
+  const rates = useMemo<NdRates>(() => {
+    if (ratesOverride) return ratesOverride;
+    if (appConfig?.nd_salary_rates) return appConfig.nd_salary_rates;
+    if (typeof window !== "undefined") {
       try {
         const saved = localStorage.getItem("nd_salary_rates");
-        if (saved) {
-          setRates(JSON.parse(saved));
-        }
-      } catch (e) {}
+        if (saved) return JSON.parse(saved) as NdRates;
+      } catch {}
     }
-  }, [appConfig]);
+    return DEFAULT_RATES;
+  }, [ratesOverride, appConfig]);
+  const [isEditingRates, setIsEditingRates] = useState<boolean>(false);
 
   const handleSaveRates = async () => {
     try {
@@ -124,13 +119,13 @@ export const KpiTable: React.FC = () => {
       if (saveConfigToServer) {
         await saveConfigToServer("nd_salary_rates", rates);
       }
-    } catch (e) {}
+    } catch {}
     setIsEditingRates(false);
   };
 
   const handleRateChange = (field: keyof NdRates, val: string) => {
     const num = Math.max(0, parseInt(val, 10) || 0);
-    setRates((prev) => ({ ...prev, [field]: num }));
+    setRatesOverride({ ...rates, [field]: num });
   };
 
   const handleSort = (field: NdSortField) => {
@@ -245,8 +240,8 @@ export const KpiTable: React.FC = () => {
     if (!sortField) return result;
 
     return [...result].sort((a, b) => {
-      let aVal = a[sortField];
-      let bVal = b[sortField];
+      const aVal = a[sortField];
+      const bVal = b[sortField];
 
       if (typeof aVal === "string") {
         return sortOrder === "asc"

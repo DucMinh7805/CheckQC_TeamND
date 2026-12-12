@@ -40,15 +40,22 @@ export const TaskBoard: React.FC<TaskBoardProps> = ({ onOpenDetails }) => {
   } = useApp();
   const [searchQuery, setSearchQuery] = useState<string>("");
 
-  const [visibleCount, setVisibleCount] = useState<number>(30);
+  const filterKey = `${currentTab}|${selectedMonth}|${searchQuery}`;
+  const [visibleState, setVisibleState] = useState<{ key: string; count: number }>({
+    key: filterKey,
+    count: 30,
+  });
+  const visibleCount = visibleState.key === filterKey ? visibleState.count : 30;
+  const setVisibleCount = (updater: number | ((prev: number) => number)) => {
+    setVisibleState((prev) => {
+      const current = prev.key === filterKey ? prev.count : 30;
+      const next = typeof updater === "function" ? updater(current) : updater;
+      return { key: filterKey, count: next };
+    });
+  };
 
   const effectiveRole = impersonatedRole || currentUser?.role;
   const canCreateTask = effectiveRole === "QC" || effectiveRole === "ADMIN";
-
-  // Reset số lượng đề hiển thị khi đổi tab, tháng hoặc từ khóa tìm kiếm
-  useEffect(() => {
-    setVisibleCount(30);
-  }, [currentTab, selectedMonth, searchQuery]);
 
   const tabs: {
     id: TabFilterType;

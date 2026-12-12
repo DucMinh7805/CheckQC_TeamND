@@ -111,7 +111,7 @@ export const QcErrorReportModal: React.FC<QcErrorReportModalProps> = ({
     return currentUser?.name
       ? `qc_error_report_month_${cleanStr(currentUser.name)}`
       : "qc_error_report_month";
-  }, [currentUser?.name]);
+  }, [currentUser]);
 
   const [selectedReportMonth, setSelectedReportMonth] = useState<string>("");
 
@@ -122,18 +122,20 @@ export const QcErrorReportModal: React.FC<QcErrorReportModalProps> = ({
       saved =
         localStorage.getItem(reportMonthStorageKey) ||
         localStorage.getItem("qc_error_report_month");
-    } catch (e) {}
+    } catch {}
 
+    let nextMonth = "";
     if (saved && (saved === "ALL" || ndReportMonths.includes(saved))) {
-      setSelectedReportMonth(saved);
+      nextMonth = saved;
     } else if (selectedMonth && selectedMonth !== "ALL") {
       const stripped = stripSubMonth(selectedMonth);
-      setSelectedReportMonth(
-        ndReportMonths.includes(stripped) ? stripped : ndReportMonths[0] || "ALL"
-      );
+      nextMonth = ndReportMonths.includes(stripped) ? stripped : ndReportMonths[0] || "ALL";
     } else if (ndReportMonths.length > 0) {
-      setSelectedReportMonth(ndReportMonths[0]);
+      nextMonth = ndReportMonths[0];
     }
+    if (!nextMonth) return;
+    const t = setTimeout(() => setSelectedReportMonth(nextMonth), 0);
+    return () => clearTimeout(t);
   }, [selectedReportMonth, ndReportMonths, selectedMonth, reportMonthStorageKey]);
 
   const handleReportMonthChange = (newMonth: string) => {
@@ -198,7 +200,7 @@ export const QcErrorReportModal: React.FC<QcErrorReportModalProps> = ({
           padding: 10,
           cornerRadius: 12,
           callbacks: {
-            label: function (context: any) {
+            label: function (context: { label?: string; parsed?: number }) {
               const label = context.label || "";
               const value = context.parsed || 0;
               const total = stats.total || 1;

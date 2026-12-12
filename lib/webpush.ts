@@ -14,7 +14,10 @@ if (publicKey && privateKey) {
   );
 }
 
-export const sendWebPush = async (subscription: any, payload: any) => {
+export const sendWebPush = async (
+  subscription: webpush.PushSubscription,
+  payload: Record<string, unknown>
+) => {
   if (!publicKey || !privateKey) {
     console.warn("VAPID keys chưa được cấu hình.");
     return;

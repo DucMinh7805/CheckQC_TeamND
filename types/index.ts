@@ -1,11 +1,14 @@
 export type UserRole = 'WORKER' | 'QC' | 'ADMIN';
 
 export interface User {
+  row_index?: number;
   name: string;
   email: string;
   pass: string;
   password?: string;
   role: UserRole | string;
+  ai_required?: boolean;
+  ai_package?: string;
 }
 
 export interface TaskItem {
@@ -26,7 +29,7 @@ export interface TaskItem {
   "Phản hồi của QC"?: string;
   "Note"?: string;
   "Số câu"?: string | number;
-  [key: string]: any;
+  [key: string]: string | number | boolean | undefined;
 }
 
 export type StatusCode = 'PASS' | 'WRONG' | 'ERROR' | 'PENDING';
@@ -234,6 +237,87 @@ export interface DeleteTaskPayload {
   deleted_by_email?: string;
   deleted_at?: string;
 }
+
+// ============================================================================
+// MODULE QUỸ AI (AI FUND)
+// ============================================================================
+
+export type AiPaymentStatus = 'UNPAID' | 'PENDING' | 'PAID' | 'REJECTED';
+
+export interface AiPaymentRecord {
+  row_index?: number;
+  id: string;
+  month_label: string;
+  member_name: string;
+  member_email?: string;
+  package_name: string;
+  amount: number;
+  status: AiPaymentStatus | string;
+  drive_url?: string;
+  drive_file_id?: string;
+  submitted_at?: string;
+  approved_by?: string;
+  approved_at?: string;
+  receipt_status?: string;
+  note?: string;
+}
+
+export interface AiSourceItem {
+  row_index?: number;
+  id: string;
+  name: string;
+  owner: string;
+  monthly_cost: number;
+  slots: number;
+  renewal_date?: string;
+  status: string;
+  note?: string;
+}
+
+export interface AiFundData {
+  payments: AiPaymentRecord[];
+  sources: AiSourceItem[];
+}
+
+export interface AiBillingPeriod {
+  id: string;
+  monthLabel: string; // VD: "12/2026" do Leader nhập
+  defaultAmount: number;
+  defaultPackage: string;
+  dueDate?: string; // YYYY-MM-DD
+  members?: string[]; // Danh sách tên thành viên cần đóng đợt này
+  status: 'OPEN' | 'CLOSED';
+  createdAt: string;
+  createdBy?: string;
+  note?: string;
+}
+
+export interface AiBankSettings {
+  bankCode: string; // VD: "MB"
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  defaultAmount: number;
+  portalUrl?: string;
+}
+
+export interface AppConfigMap {
+  nd_salary_rates?: {
+    mcqCopy: number;
+    mcqGo: number;
+    deToiKhan: number;
+    th: number;
+    aiCreate: number;
+    copyGt: number;
+    goGt: number;
+  };
+  qc_salary_rate_question?: number;
+  qc_salary_rate_error?: number;
+  ai_periods?: AiBillingPeriod[];
+  ai_bank_settings?: Partial<AiBankSettings>;
+  [key: string]: unknown;
+}
+
 
 
 

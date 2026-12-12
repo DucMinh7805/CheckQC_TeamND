@@ -1,6 +1,6 @@
 import { TaskItem, StatusObj, StatusCode, MonthlyAssignmentsMap } from "@/types";
 
-export const cleanStr = (val: any): string => {
+export const cleanStr = (val: unknown): string => {
   if (val === null || val === undefined) return "";
   return String(val).trim();
 };
@@ -108,6 +108,7 @@ export const getQcTaskIdentity = (input: {
   ].join(":");
 };
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const getVal = (item: TaskItem, keyName: string): any => {
   if (!item) return "";
   if (item[keyName] !== undefined) return item[keyName];
@@ -122,7 +123,7 @@ export const getVal = (item: TaskItem, keyName: string): any => {
   return "";
 };
 
-export const formatURL = (url: any): string => {
+export const formatURL = (url: unknown): string => {
   if (!url) return "";
   const trimmed = String(url).trim();
   if (!trimmed) return "";
@@ -234,7 +235,7 @@ export const formatDateTime = (dateStr: string): string => {
 // Chuẩn hóa định dạng ID/Tháng (hỗ trợ nhập tay "8/2026", "08/2026", "8.2026", "Tháng 8.2026", "Tháng 8/2026", "T8.2026", "00:00:00 1/8/2026")
 export const normalizeMonthStr = (str: string): string => {
   if (!str) return "";
-  let cleaned = cleanStr(str)
+  const cleaned = cleanStr(str)
     .replace(/^tháng\s*/i, "")
     .replace(/^t\s*/i, "")
     .trim();
@@ -525,7 +526,7 @@ export const sumTaskQcErrors = (task: TaskItem): number => {
 };
 
 // Kiểm tra trạng thái Done của QC (hỗ trợ cả Sheet ND và Sheet QC với mọi định dạng)
-export const isQcDone = (val: any): boolean => {
+export const isQcDone = (val: unknown): boolean => {
   if (!val) return false;
   if (val === true) return true;
   const s = cleanStr(val).toLowerCase();
@@ -805,8 +806,28 @@ export const exportTasksToCSV = (tasks: TaskItem[], selectedMonth: string) => {
 
 // Xuất file CSV báo cáo số câu QC
 export const exportQcQuestionStatsToCSV = (
-  qcQuestionStats: any[],
-  teamTotals: any,
+  qcQuestionStats: Array<{
+    qcName: string;
+    totalAssignedTasks: number;
+    totalAssignedQuestions: number;
+    totalCheckedQuestions: number;
+    completionRate: number;
+    tasksList?: Array<{
+      qc_done?: boolean;
+      task_title?: string;
+      so_cau?: number;
+      worker_name?: string;
+      link_de?: string;
+      link_sp?: string;
+      note?: string;
+    }>;
+  }>,
+  teamTotals: {
+    totalTasks: number;
+    totalAssignedQuestions: number;
+    totalCheckedQuestions: number;
+    completionRate: number;
+  } | null | undefined,
   monthName: string
 ) => {
   if (!qcQuestionStats || qcQuestionStats.length === 0) return;
@@ -827,7 +848,7 @@ export const exportQcQuestionStatsToCSV = (
   csv += "QC,Tên đề,Số câu thực,Người làm,Trạng thái QC,Link đề,Link SP,Ghi chú\r\n";
 
   qcQuestionStats.forEach((q) => {
-    (q.tasksList || []).forEach((t: any) => {
+    (q.tasksList || []).forEach((t) => {
       const statusText = t.qc_done ? "Đã check" : "Chưa check";
       csv += `"${q.qcName}","${cleanStr(t.task_title).replace(/"/g, '""')}",${t.so_cau},"${cleanStr(t.worker_name)}","${statusText}","${t.link_de || ""}","${t.link_sp || ""}","${cleanStr(t.note).replace(/"/g, '""')}"\r\n`;
     });
@@ -844,7 +865,14 @@ export const exportQcQuestionStatsToCSV = (
 
 // Xuất file CSV bảng tính lương & lỗi QC
 export const exportQcSalaryStatsToCSV = (
-  qcSalaryStats: any[],
+  qcSalaryStats: Array<{
+    qcName: string;
+    role?: string;
+    doneTasksCount?: number;
+    doneQuestionsCount?: number;
+    totalErrorsChecked?: number;
+    totalSalary?: number;
+  }>,
   totals: { doneTasks: number; doneQuestions: number; totalErrors: number; grandSalary?: number },
   monthName: string
 ) => {
