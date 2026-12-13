@@ -8,8 +8,7 @@ import { AuthScreen } from "@/components/AuthScreen";
 import { AiAdminView } from "@/components/ai-fund/AiAdminView";
 import { AiMemberView } from "@/components/ai-fund/AiMemberView";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Eye, LogOut, Moon, Sun, Wallet } from "lucide-react";
+import { ArrowLeft, Eye, LogOut, Moon, Sun } from "lucide-react";
 
 const emptySubscribe = () => () => {};
 
@@ -24,8 +23,8 @@ export default function QuyAiPage() {
 
   if (!isMounted) {
     return (
-      <div className="min-h-screen w-full flex items-center justify-center bg-[#f4f7fb] dark:bg-slate-950">
-        <div className="w-8 h-8 rounded-full border-3 border-teal-600 border-t-transparent animate-spin" />
+      <div className="min-h-screen w-full flex items-center justify-center bg-[#f6f8fb] dark:bg-slate-950">
+        <div className="w-7 h-7 rounded-full border-2 border-teal-600 border-t-transparent animate-spin" />
       </div>
     );
   }
@@ -38,36 +37,32 @@ export default function QuyAiPage() {
   const isAdmin = String(effectiveRole).toUpperCase() === "ADMIN";
 
   return (
-    <div className="min-h-screen bg-[#f4f7fb] dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-screen bg-[#f6f8fb] dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-white dark:bg-slate-800 p-0.5 border border-slate-200 dark:border-slate-700 flex items-center justify-center flex-shrink-0 overflow-hidden">
+            <div className="w-7 h-7 rounded-lg bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center flex-shrink-0 overflow-hidden">
               <Image
                 src="/Logo Marvel Team.png"
                 alt="Marvel Team Logo"
-                width={32}
-                height={32}
-                className="w-full h-full object-contain rounded-lg"
+                width={28}
+                height={28}
+                className="w-full h-full object-contain"
               />
             </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="font-black text-sm sm:text-base text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
-                <Wallet className="w-4 h-4 text-teal-600 flex-shrink-0" />
-                <span>Quỹ AI Marvel Team</span>
-              </span>
-              <Badge
-                variant="outline"
-                className={
-                  isAdmin
-                    ? "bg-rose-50 text-rose-700 border-rose-200 text-[10px] font-black"
-                    : "bg-teal-50 text-teal-700 border-teal-200 text-[10px] font-black"
-                }
-              >
-                {isAdmin ? "Admin" : currentUser.role === "QC" ? "QC" : "Nội Dung"}
-              </Badge>
-            </div>
+            <span className="font-bold text-[15px] text-slate-900 dark:text-white tracking-tight truncate">
+              Quỹ AI
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                isAdmin
+                  ? "bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
+                  : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+              }`}
+            >
+              {isAdmin ? "Admin" : currentUser.role === "QC" ? "QC" : "Nội dung"}
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -76,19 +71,19 @@ export default function QuyAiPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => setAdminPreviewMember((v) => !v)}
-                className="rounded-xl text-xs font-bold h-8 hidden sm:inline-flex"
+                className="rounded-xl text-xs font-semibold h-8 px-3 border-slate-200 dark:border-slate-700 hidden sm:inline-flex gap-1.5"
               >
-                <Eye className="w-3.5 h-3.5 mr-1 text-teal-600" />
-                {adminPreviewMember ? "Quay lại góc nhìn Admin" : "Xem thử góc nhìn ND"}
+                <Eye className="w-3.5 h-3.5 text-teal-600" />
+                <span>{adminPreviewMember ? "Góc nhìn Admin" : "Xem như thành viên"}</span>
               </Button>
             )}
 
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 px-3 h-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
+              className="inline-flex items-center gap-1.5 px-3 h-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Web QC chính</span>
+              <span className="hidden sm:inline">Web QC</span>
             </Link>
 
             <Button
@@ -96,12 +91,12 @@ export default function QuyAiPage() {
               size="icon"
               onClick={toggleTheme}
               aria-label="Đổi giao diện Sáng / Tối"
-              className="rounded-xl h-8 w-8"
+              className="rounded-xl h-8 w-8 border-slate-200 dark:border-slate-700"
             >
               {theme === "light" ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
             </Button>
 
-            <div className="hidden md:flex items-center gap-1.5 pl-2 border-l border-slate-200 dark:border-slate-800 text-xs font-bold">
+            <div className="hidden md:flex items-center pl-2.5 ml-0.5 border-l border-slate-200 dark:border-slate-800 text-[13px] font-semibold text-slate-700 dark:text-slate-200">
               <span>{currentUser.name}</span>
             </div>
 
@@ -119,7 +114,7 @@ export default function QuyAiPage() {
         </div>
       </header>
 
-      {/* Main Content: tách biệt hoàn toàn quyền Admin và ND */}
+      {/* Main Content */}
       <main>{isAdmin && !adminPreviewMember ? <AiAdminView /> : <AiMemberView />}</main>
     </div>
   );

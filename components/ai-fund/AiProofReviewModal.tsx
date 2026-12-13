@@ -107,8 +107,8 @@ const AiProofReviewInner: React.FC<{
 
         {row.payment?.drive_url ? (
           <div className="space-y-1.5">
-            <p className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-              Ảnh minh chứng đã lưu trên Google Drive (Nộp lúc: {row.payment.submitted_at || "—"})
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Minh chứng Drive · {row.payment.submitted_at || "—"}
             </p>
             <AiDrivePreviewImage
               driveUrl={row.payment.drive_url}
@@ -117,37 +117,37 @@ const AiProofReviewInner: React.FC<{
             />
           </div>
         ) : (
-          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
-            Thành viên chưa tải ảnh minh chứng lên. Admin có thể xác nhận đã nhận tiền trực tiếp ở bên dưới.
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-300">
+            Chưa có ảnh minh chứng — có thể xác nhận trực tiếp bên dưới.
           </div>
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-              Số tiền xác nhận ({formatVnd(amount)})
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Số tiền ({formatVnd(amount)})
             </label>
             <Input
               type="number"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="rounded-xl font-bold"
+              className="rounded-xl h-9 text-[13px] font-semibold tabular-nums"
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-              Ghi chú biên lai
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Ghi chú
             </label>
             <Input
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="VD: Đã nhận CK MB Bank"
-              className="rounded-xl"
+              placeholder="Ghi chú biên lai..."
+              className="rounded-xl h-9 text-[13px]"
             />
           </div>
         </div>
 
-        <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+        <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
           <input
             type="checkbox"
             checked={sendReceipt}
@@ -155,22 +155,22 @@ const AiProofReviewInner: React.FC<{
             className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
           />
           <Mail className="w-3.5 h-3.5 text-teal-600" />
-          <span>Tự động gửi Email Biên lai thanh toán tới {row.memberEmail || "(chưa có email)"}</span>
+          <span>Gửi Email biên lai ({row.memberEmail || "chưa có email"})</span>
         </label>
 
         {showRejectBox && (
-          <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 space-y-2.5">
-            <label className="text-xs font-extrabold text-rose-800 dark:text-rose-300 block">
-              Lý do từ chối minh chứng (sẽ gửi qua Mail cho thành viên):
+          <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 space-y-2.5">
+            <label className="text-xs font-semibold text-rose-800 dark:text-rose-300 block">
+              Lý do từ chối:
             </label>
             <Input
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="VD: Ảnh bị mờ / Sai số tiền / Chưa thấy nội dung chuyển khoản..."
-              className="rounded-xl bg-white dark:bg-slate-900"
+              placeholder="VD: Ảnh mờ / Sai số tiền..."
+              className="rounded-xl h-9 text-[13px] bg-white dark:bg-slate-900"
             />
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={() => setShowRejectBox(false)} className="rounded-xl text-xs font-bold">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setShowRejectBox(false)} className="rounded-xl text-xs font-semibold h-8">
                 Đóng
               </Button>
               <Button
@@ -178,10 +178,10 @@ const AiProofReviewInner: React.FC<{
                 size="sm"
                 disabled={!!busyAction}
                 onClick={handleReject}
-                className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold h-8"
               >
                 {busyAction === "reject" && <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />}
-                Xác nhận Từ chối & Gửi Mail
+                Xác nhận từ chối
               </Button>
             </div>
           </div>
@@ -189,14 +189,13 @@ const AiProofReviewInner: React.FC<{
 
         {row.status === "PAID" && row.payment?.approved_at && (
           <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300">
-            Đã duyệt bởi <strong>{row.payment.approved_by || "Admin"}</strong> lúc{" "}
-            <strong>{row.payment.approved_at}</strong> • Mail biên lai:{" "}
+            Đã duyệt bởi <strong>{row.payment.approved_by || "Admin"}</strong> · {row.payment.approved_at} · Mail:{" "}
             <strong>{row.payment.receipt_status === "SENT" ? "Đã gửi" : "Chưa gửi"}</strong>
           </div>
         )}
       </div>
 
-      <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {row.payment && (
             <Button
@@ -205,14 +204,14 @@ const AiProofReviewInner: React.FC<{
               size="sm"
               disabled={!!busyAction}
               onClick={handleReset}
-              className="rounded-xl text-xs font-bold text-slate-600"
+              className="rounded-xl text-xs font-semibold text-slate-600 h-8"
             >
               {busyAction === "reset" ? (
                 <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
               ) : (
                 <RotateCcw className="w-3.5 h-3.5 mr-1" />
               )}
-              Đặt lại chưa đóng
+              Đặt lại
             </Button>
           )}
           {row.payment && row.status !== "REJECTED" && !showRejectBox && (
@@ -222,30 +221,30 @@ const AiProofReviewInner: React.FC<{
               size="sm"
               disabled={!!busyAction}
               onClick={() => setShowRejectBox(true)}
-              className="rounded-xl text-xs font-bold border-rose-200 text-rose-700 hover:bg-rose-50"
+              className="rounded-xl text-xs font-semibold border-rose-200 text-rose-700 hover:bg-rose-50 h-8"
             >
               <XCircle className="w-3.5 h-3.5 mr-1" />
-              Từ chối ảnh
+              Từ chối
             </Button>
           )}
         </div>
 
         <div className="flex items-center gap-2 ml-auto">
-          <Button type="button" variant="ghost" onClick={onClose} className="rounded-xl text-xs font-bold">
+          <Button type="button" variant="ghost" onClick={onClose} className="rounded-xl text-xs font-semibold h-8">
             Đóng
           </Button>
           <Button
             type="button"
             disabled={!!busyAction}
             onClick={handleApprove}
-            className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs px-4"
+            className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs h-9 px-4"
           >
             {busyAction === "approve" ? (
               <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
             ) : (
               <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
             )}
-            {row.status === "PAID" ? "Cập nhật & Gửi lại biên lai" : "Duyệt Đã đóng & Gửi biên lai"}
+            {row.status === "PAID" ? "Cập nhật & Gửi lại" : "Duyệt đã đóng"}
           </Button>
         </div>
       </div>
@@ -266,27 +265,27 @@ export const AiProofReviewModal: React.FC<AiProofReviewModalProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100%-1rem)] max-w-2xl max-h-[92vh] flex flex-col p-0 overflow-hidden bg-white dark:bg-slate-900 rounded-3xl">
-        <DialogHeader className="p-5 border-b border-slate-100 dark:border-slate-800">
+      <DialogContent className="w-[calc(100%-1rem)] max-w-2xl max-h-[92vh] flex flex-col p-0 overflow-hidden bg-white dark:bg-slate-900 rounded-2xl">
+        <DialogHeader className="px-5 py-4 border-b border-slate-100 dark:border-slate-800">
           <DialogTitle className="flex items-center justify-between gap-3 pr-8">
             <div>
-              <span className="text-lg font-black text-slate-900 dark:text-white">
-                {row.memberName} — Đợt {monthLabel}
+              <span className="text-base font-bold text-slate-900 dark:text-white">
+                {row.memberName} · Tháng {monthLabel}
               </span>
-              <p className="text-xs font-semibold text-slate-500 mt-0.5">
-                {row.packageName} • {row.memberEmail || "Chưa có email"}
+              <p className="text-xs font-medium text-slate-500 mt-0.5">
+                {row.packageName}{row.memberEmail ? ` · ${row.memberEmail}` : ""}
               </p>
             </div>
             <Badge
               variant="outline"
               className={
                 row.status === "PAID"
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-200 font-bold"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold"
                   : row.status === "PENDING"
-                  ? "bg-blue-50 text-blue-700 border-blue-200 font-bold"
+                  ? "bg-blue-50 text-blue-700 border-blue-200 font-semibold"
                   : row.status === "REJECTED"
-                  ? "bg-rose-50 text-rose-700 border-rose-200 font-bold"
-                  : "bg-amber-50 text-amber-700 border-amber-200 font-bold"
+                  ? "bg-rose-50 text-rose-700 border-rose-200 font-semibold"
+                  : "bg-amber-50 text-amber-700 border-amber-200 font-semibold"
               }
             >
               {row.status === "PAID"
@@ -294,7 +293,7 @@ export const AiProofReviewModal: React.FC<AiProofReviewModalProps> = ({
                 : row.status === "PENDING"
                 ? "Chờ duyệt"
                 : row.status === "REJECTED"
-                ? "Đã từ chối"
+                ? "Từ chối"
                 : "Chưa đóng"}
             </Badge>
           </DialogTitle>

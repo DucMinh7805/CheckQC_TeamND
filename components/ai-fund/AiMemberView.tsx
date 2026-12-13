@@ -7,12 +7,13 @@ import {
   buildTransferContent,
   buildVietQrUrl,
   compressImageToBase64,
+  formatDueDateVi,
+  formatRoleLabel,
   formatVnd,
   resolvePeriodMemberRows,
 } from "@/lib/ai-fund";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import {
   AlertTriangle,
   Bell,
@@ -197,21 +198,21 @@ export const AiMemberView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-7 space-y-5">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5">
       {/* Header + Period Selector */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <div>
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-teal-700 dark:text-teal-400">
-            QUỸ AI TEAM MARVEL • {activePeriod?.dueDate ? `HẠN ĐÓNG ${activePeriod.dueDate}` : "CỔNG THÀNH VIÊN"}
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-teal-700 dark:text-teal-400">
+            QUỸ AI {activePeriod?.dueDate ? `• HẠN ${formatDueDateVi(activePeriod.dueDate)}` : ""}
           </p>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight mt-0.5">
-            Đóng tiền AI & Tiến độ team
+          <h1 className="text-[22px] sm:text-[26px] font-extrabold text-slate-900 dark:text-white tracking-tight leading-snug mt-0.5">
+            Đóng tiền AI
           </h1>
         </div>
 
         <div className="flex items-center gap-2">
           {aiPeriods.length > 0 && (
-            <div className="inline-flex items-center gap-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-2 py-1 shadow-2xs">
+            <div className="inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-full px-1.5 h-9 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               <button
                 type="button"
                 disabled={activePeriodIndex >= aiPeriods.length - 1}
@@ -219,18 +220,22 @@ export const AiMemberView: React.FC = () => {
                   const next = aiPeriods[activePeriodIndex + 1];
                   if (next) setSelectedPeriodId(next.id);
                 }}
-                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                aria-label="Đợt cũ hơn"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="w-4 h-4 text-slate-600 dark:text-slate-300" />
               </button>
               <select
+                id="member-period-select"
+                name="memberPeriod"
+                aria-label="Chọn đợt thu"
                 value={activePeriod?.id || ""}
                 onChange={(e) => setSelectedPeriodId(e.target.value)}
-                className="bg-transparent font-bold text-sm px-2 py-1 outline-none cursor-pointer text-slate-900 dark:text-white"
+                className="bg-transparent font-semibold text-[13px] px-2 py-1 outline-none cursor-pointer text-slate-900 dark:text-white"
               >
                 {aiPeriods.map((p) => (
                   <option key={p.id} value={p.id} className="bg-white dark:bg-slate-900">
-                    Đợt tháng {p.monthLabel}
+                    Tháng {p.monthLabel}
                   </option>
                 ))}
               </select>
@@ -241,9 +246,10 @@ export const AiMemberView: React.FC = () => {
                   const prev = aiPeriods[activePeriodIndex - 1];
                   if (prev) setSelectedPeriodId(prev.id);
                 }}
-                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                aria-label="Đợt mới hơn"
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4 text-slate-600 dark:text-slate-300" />
               </button>
             </div>
           )}
@@ -253,47 +259,45 @@ export const AiMemberView: React.FC = () => {
             size="icon"
             onClick={() => loadData()}
             disabled={isLoading}
-            title="Làm mới dữ liệu"
-            className="rounded-xl h-9 w-9"
+            title="Làm mới"
+            aria-label="Làm mới dữ liệu"
+            className="rounded-full bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 h-9 w-9"
           >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-4 h-4 text-slate-600 dark:text-slate-300 ${isLoading ? "animate-spin" : ""}`} />
           </Button>
         </div>
       </div>
 
       {/* Personal Notification Banner */}
       {!activePeriod ? (
-        <div className="p-4 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
-          <Bell className="w-5 h-5 text-teal-600 flex-shrink-0" />
-          <span>
-            Hiện Leader chưa mở đợt thu Quỹ AI nào. Khi có đợt thu mới, mã VietQR và form nộp minh chứng sẽ hiển thị ngay tại đây.
-          </span>
+        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center gap-3 text-[13px] font-medium text-slate-600 dark:text-slate-300">
+          <Bell className="w-4 h-4 text-teal-600 flex-shrink-0" />
+          <span>Chưa có đợt thu Quỹ AI nào.</span>
         </div>
       ) : (
         <div className="space-y-2.5">
           {activePeriod.status === "CLOSED" && (
-            <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300">
-              Đợt thu {activePeriod.monthLabel} đã được Admin chốt sổ. Nếu bạn chưa đóng, vui lòng liên hệ Admin để mở lại hoặc xác nhận trực tiếp.
+            <div className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Đợt {activePeriod.monthLabel} đã chốt sổ.
             </div>
           )}
           {!myRow ? (
-            <div className="p-4 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
-              <Bell className="w-5 h-5 text-slate-500 flex-shrink-0" />
+            <div className="px-4 py-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center gap-3 text-[13px] font-medium text-slate-600 dark:text-slate-300">
+              <Bell className="w-4 h-4 text-slate-400 flex-shrink-0" />
               <span>
-                Tài khoản <strong>{currentUser?.name}</strong> hiện không nằm trong danh sách cần đóng Quỹ AI đợt{" "}
-                <strong>{activePeriod.monthLabel}</strong>. Bạn vẫn có thể theo dõi tiến độ của cả team bên dưới.
+                <strong className="text-slate-900 dark:text-white">{currentUser?.name}</strong> không thuộc danh sách đóng Quỹ AI đợt {activePeriod.monthLabel}.
               </span>
             </div>
           ) : myRow.status === "PAID" ? (
-            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="p-4 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <CheckCircle2 className="w-6 h-6 text-emerald-600 flex-shrink-0" />
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
                 <div>
-                  <p className="font-black text-sm text-emerald-900 dark:text-emerald-200">
-                    Bạn đã hoàn thành đóng Quỹ AI đợt {activePeriod.monthLabel} ({formatVnd(myRow.amount)})
+                  <p className="font-bold text-[14px] text-emerald-900 dark:text-emerald-200 tabular-nums">
+                    Đã đóng đợt {activePeriod.monthLabel} ({formatVnd(myRow.amount)})
                   </p>
                   <p className="text-xs text-emerald-700 dark:text-emerald-300">
-                    Duyệt bởi {myRow.payment?.approved_by || "Admin"} lúc {myRow.payment?.approved_at || "—"} • Biên lai đã gửi qua email.
+                    Duyệt bởi {myRow.payment?.approved_by || "Admin"} · {myRow.payment?.approved_at || "—"}
                   </p>
                 </div>
               </div>
@@ -302,22 +306,22 @@ export const AiMemberView: React.FC = () => {
                   href={myRow.payment.drive_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                  className="inline-flex items-center gap-1.5 px-3 h-8 rounded-full bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" /> Xem ảnh minh chứng
+                  <ExternalLink className="w-3.5 h-3.5" /> Ảnh Drive
                 </a>
               )}
             </div>
           ) : myRow.status === "PENDING" ? (
-            <div className="p-4 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="p-4 rounded-2xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <Clock className="w-6 h-6 text-blue-600 flex-shrink-0" />
+                <Clock className="w-5 h-5 text-blue-600 flex-shrink-0" />
                 <div>
-                  <p className="font-black text-sm text-blue-900 dark:text-blue-200">
-                    Minh chứng đợt {activePeriod.monthLabel} đang chờ Admin duyệt
+                  <p className="font-bold text-[14px] text-blue-900 dark:text-blue-200">
+                    Đang chờ Admin duyệt ({activePeriod.monthLabel})
                   </p>
                   <p className="text-xs text-blue-700 dark:text-blue-300">
-                    Đã gửi lúc {myRow.payment?.submitted_at || "—"}. Nếu gửi nhầm ảnh, bạn có thể tải lại ở form bên dưới.
+                    Đã gửi lúc {myRow.payment?.submitted_at || "—"}
                   </p>
                 </div>
               </div>
@@ -326,34 +330,33 @@ export const AiMemberView: React.FC = () => {
                   href={myRow.payment.drive_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700"
+                  className="inline-flex items-center gap-1.5 px-3 h-8 rounded-full bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition"
                 >
                   <ExternalLink className="w-3.5 h-3.5" /> Ảnh đã gửi
                 </a>
               )}
             </div>
           ) : myRow.status === "REJECTED" ? (
-            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-start gap-3">
-              <XCircle className="w-6 h-6 text-rose-600 flex-shrink-0 mt-0.5" />
+            <div className="p-4 rounded-2xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-start gap-3">
+              <XCircle className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
               <div>
-                <p className="font-black text-sm text-rose-900 dark:text-rose-200">
-                  Minh chứng đợt {activePeriod.monthLabel} bị từ chối — vui lòng nộp lại
+                <p className="font-bold text-[14px] text-rose-900 dark:text-rose-200">
+                  Minh chứng đợt {activePeriod.monthLabel} bị từ chối — vui lòng gửi lại
                 </p>
-                <p className="text-xs font-bold text-rose-700 dark:text-rose-300 mt-0.5">
-                  {myRow.payment?.note || "Ảnh minh chứng chưa hợp lệ."}
+                <p className="text-xs font-medium text-rose-700 dark:text-rose-300 mt-0.5">
+                  {myRow.payment?.note || "Ảnh chưa hợp lệ."}
                 </p>
               </div>
             </div>
           ) : (
-            <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center gap-3">
-              <AlertTriangle className="w-6 h-6 text-amber-600 flex-shrink-0" />
+            <div className="p-4 rounded-2xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center gap-3">
+              <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0" />
               <div>
-                <p className="font-black text-sm text-amber-900 dark:text-amber-200">
-                  Thông báo: Bạn chưa đóng tiền AI đợt {activePeriod.monthLabel} ({formatVnd(myRow.amount)})
+                <p className="font-bold text-[14px] text-amber-900 dark:text-amber-200 tabular-nums">
+                  Chưa đóng đợt {activePeriod.monthLabel} · {formatVnd(myRow.amount)}
                 </p>
                 <p className="text-xs text-amber-800 dark:text-amber-300">
-                  Vui lòng quét mã VietQR bên dưới và gửi ảnh minh chứng để Admin duyệt biên lai qua email.
-                  {activePeriod.dueDate ? ` Hạn đóng: ${activePeriod.dueDate}.` : ""}
+                  Quét mã VietQR bên dưới rồi tải ảnh chuyển khoản{activePeriod.dueDate ? ` (Hạn ${formatDueDateVi(activePeriod.dueDate)})` : ""}.
                 </p>
               </div>
             </div>
@@ -361,31 +364,31 @@ export const AiMemberView: React.FC = () => {
         </div>
       )}
 
-      {/* QR + Proof Upload Panel (when member needs to pay and period is open) */}
+      {/* QR + Proof Upload Panel */}
       {canUploadProof && activePeriod && myRow && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* VietQR Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs flex flex-col sm:flex-row items-center gap-5">
-            <div className="bg-slate-50 dark:bg-slate-800 p-3 rounded-2xl border border-slate-200 dark:border-slate-700 flex-shrink-0">
+          <div className="bg-white dark:bg-slate-900 rounded-[22px] border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] flex flex-col sm:flex-row items-center gap-5">
+            <div className="bg-slate-50/80 dark:bg-slate-800 p-3 rounded-2xl border border-slate-200/80 dark:border-slate-700 flex-shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={qrUrl} alt="VietQR đóng Quỹ AI" className="w-48 rounded-xl bg-white" />
+              <img src={qrUrl} alt="VietQR đóng Quỹ AI" className="w-44 rounded-xl bg-white" />
             </div>
 
-            <div className="flex-1 w-full space-y-2.5 text-xs">
-              <div className="flex items-center gap-1.5 text-teal-700 dark:text-teal-400 font-black text-sm">
+            <div className="flex-1 w-full space-y-2.5 text-[13px]">
+              <div className="flex items-center gap-1.5 text-teal-700 dark:text-teal-400 font-bold text-[14px]">
                 <QrCode className="w-4 h-4" />
-                <span>Chuyển khoản nhanh VietQR</span>
+                <span>Chuyển khoản VietQR</span>
               </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 space-y-1">
-                <p className="text-slate-500">Ngân hàng:</p>
-                <p className="font-bold text-slate-900 dark:text-white">{aiBankSettings.bankName}</p>
+              <div className="px-3 py-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/70 space-y-0.5">
+                <p className="text-[11px] font-medium text-slate-500">Ngân hàng</p>
+                <p className="font-semibold text-slate-900 dark:text-white text-[13px]">{aiBankSettings.bankName}</p>
               </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 flex items-center justify-between gap-2">
+              <div className="px-3 py-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/70 flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-slate-500">Số tài khoản:</p>
-                  <p className="font-black text-sm text-slate-900 dark:text-white">{aiBankSettings.accountNumber}</p>
+                  <p className="text-[11px] font-medium text-slate-500">Số tài khoản</p>
+                  <p className="font-bold text-[14px] text-slate-900 dark:text-white tabular-nums">{aiBankSettings.accountNumber}</p>
                   {aiBankSettings.accountName && (
-                    <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">{aiBankSettings.accountName}</p>
+                    <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{aiBankSettings.accountName}</p>
                   )}
                 </div>
                 <Button
@@ -393,30 +396,30 @@ export const AiMemberView: React.FC = () => {
                   size="sm"
                   variant="outline"
                   onClick={() => copyText("stk", aiBankSettings.accountNumber)}
-                  className="h-7 rounded-lg text-[11px] font-bold"
+                  className="h-7 rounded-lg text-xs font-semibold"
                 >
-                  {copiedField === "stk" ? <Check className="w-3 h-3 mr-1 text-emerald-600" /> : <Copy className="w-3 h-3 mr-1" />}
-                  {copiedField === "stk" ? "Đã copy" : "Copy STK"}
+                  {copiedField === "stk" ? <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 mr-1" />}
+                  {copiedField === "stk" ? "Đã copy" : "Copy"}
                 </Button>
               </div>
-              <div className="p-2.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 flex items-center justify-between gap-2">
+              <div className="px-3 py-2 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800 flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-teal-700 dark:text-teal-400 font-bold">Nội dung CK chuẩn:</p>
-                  <p className="font-black text-xs text-teal-950 dark:text-teal-200 break-all">{transferContent}</p>
+                  <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-400">Nội dung CK</p>
+                  <p className="font-bold text-[13px] text-teal-950 dark:text-teal-200 break-all">{transferContent}</p>
                 </div>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   onClick={() => copyText("nd", transferContent)}
-                  className="h-7 rounded-lg text-[11px] font-bold flex-shrink-0"
+                  className="h-7 rounded-lg text-xs font-semibold flex-shrink-0"
                 >
-                  {copiedField === "nd" ? <Check className="w-3 h-3 mr-1 text-emerald-600" /> : <Copy className="w-3 h-3 mr-1" />}
+                  {copiedField === "nd" ? <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 mr-1" />}
                   {copiedField === "nd" ? "Đã copy" : "Copy"}
                 </Button>
               </div>
-              <p className="text-[11px] text-slate-500">
-                Số tiền cần đóng: <strong className="text-teal-700 dark:text-teal-400">{formatVnd(myRow.amount)}</strong> ({myRow.packageName})
+              <p className="text-xs text-slate-500 tabular-nums">
+                Số tiền: <strong className="text-teal-700 dark:text-teal-400">{formatVnd(myRow.amount)}</strong> · {myRow.packageName}
               </p>
             </div>
           </div>
@@ -424,16 +427,16 @@ export const AiMemberView: React.FC = () => {
           {/* Proof Upload Form */}
           <form
             onSubmit={handleSubmitProof}
-            className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs space-y-3.5"
+            className="bg-white dark:bg-slate-900 rounded-[22px] border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] space-y-3.5"
           >
-            <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-              <UploadCloud className="w-5 h-5 text-teal-600" />
-              <span>Gửi ảnh minh chứng lên Google Drive</span>
+            <h2 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <UploadCloud className="w-4 h-4 text-teal-600" />
+              <span>Nộp ảnh minh chứng</span>
             </h2>
 
             {feedbackMsg && (
               <div
-                className={`p-3 rounded-xl border text-xs font-bold ${
+                className={`p-3 rounded-xl border text-xs font-semibold ${
                   feedbackMsg.type === "ok"
                     ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                     : "bg-rose-50 border-rose-200 text-rose-800"
@@ -443,7 +446,7 @@ export const AiMemberView: React.FC = () => {
               </div>
             )}
 
-            <label className="block border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-teal-500 rounded-2xl p-4 text-center cursor-pointer transition bg-slate-50/50 dark:bg-slate-800/30">
+            <label className="block border-2 border-dashed border-slate-300/90 dark:border-slate-700 hover:border-teal-500 rounded-2xl p-4 text-center cursor-pointer transition bg-slate-50/40 dark:bg-slate-800/30">
               <input
                 type="file"
                 accept="image/*"
@@ -453,19 +456,19 @@ export const AiMemberView: React.FC = () => {
               {previewDataUrl ? (
                 <div className="space-y-2">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={previewDataUrl} alt="Preview" className="max-h-44 mx-auto rounded-xl object-contain" />
-                  <p className="text-[11px] font-bold text-teal-700 dark:text-teal-400">
-                    {fileName || "Ảnh đã chọn"} — Bấm để đổi ảnh khác
+                  <img src={previewDataUrl} alt="Preview" className="max-h-40 mx-auto rounded-xl object-contain" />
+                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                    {fileName || "Ảnh đã chọn"} · Bấm để đổi ảnh
                   </p>
                 </div>
               ) : (
                 <div className="py-4 space-y-1.5 text-slate-500">
-                  <ImagePlus className="w-8 h-8 mx-auto text-teal-600" />
-                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                    Bấm chọn ảnh chụp màn hình chuyển khoản hoặc dán (Ctrl+V)
+                  <ImagePlus className="w-7 h-7 mx-auto text-teal-600" />
+                  <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+                    Chọn ảnh hoặc dán (Ctrl+V)
                   </p>
-                  <p className="text-[11px]">
-                    Hệ thống sẽ tự lưu ảnh vào thư mục tháng {activePeriod.monthLabel} trên Drive
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Lưu tự động vào thư mục tháng {activePeriod.monthLabel}
                   </p>
                 </div>
               )}
@@ -473,39 +476,36 @@ export const AiMemberView: React.FC = () => {
 
             {myRow.status === "PENDING" && myRow.payment?.drive_url && !previewDataUrl && (
               <div className="space-y-1">
-                <p className="text-[11px] font-bold text-slate-500">Ảnh minh chứng đã gửi trước đó:</p>
+                <p className="text-xs font-semibold text-slate-500">Ảnh đã gửi:</p>
                 <AiDrivePreviewImage
                   driveUrl={myRow.payment.drive_url}
                   fileId={myRow.payment.drive_file_id}
-                  className="w-full max-h-36 object-contain rounded-xl bg-slate-100 dark:bg-slate-800"
+                  className="w-full max-h-32 object-contain rounded-xl bg-slate-100 dark:bg-slate-800"
                 />
               </div>
             )}
 
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Ghi chú (tùy chọn)</label>
-              <Input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="VD: Đã CK qua MB Bank lúc 21h..."
-                className="rounded-xl"
-              />
-            </div>
+            <Input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Ghi chú (nếu có)"
+              className="rounded-xl h-9 text-[13px]"
+            />
 
             <Button
               type="submit"
               disabled={isSubmitting || !base64Image}
-              className="w-full rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold h-10"
+              className="w-full rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-[13px] h-10"
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Đang tải lên Drive...
+                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                  Đang tải lên...
                 </>
               ) : (
                 <>
-                  <UploadCloud className="w-4 h-4 mr-2" />
-                  {myRow.status === "PENDING" ? "Gửi lại ảnh minh chứng" : "Xác nhận gửi ảnh minh chứng"}
+                  <UploadCloud className="w-4 h-4 mr-1.5" />
+                  {myRow.status === "PENDING" ? "Gửi lại ảnh" : "Gửi minh chứng"}
                 </>
               )}
             </Button>
@@ -513,46 +513,45 @@ export const AiMemberView: React.FC = () => {
         </div>
       )}
 
-      {/* Team Progress Dashboard (Read-only) */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+      {/* Team Progress Dashboard */}
+      <div className="bg-white dark:bg-slate-900 rounded-[22px] border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h2 className="text-base font-black text-slate-900 dark:text-white">
-              Bảng tiến độ đóng Quỹ AI toàn team {activePeriod ? `— Đợt ${activePeriod.monthLabel}` : ""}
+            <h2 className="text-[16px] font-bold text-slate-900 dark:text-white">
+              Tiến độ cả team {activePeriod ? `tháng ${activePeriod.monthLabel}` : ""}
             </h2>
-            <p className="text-xs font-semibold text-slate-500 mt-0.5">
-              Đã thu <strong>{formatVnd(summary.totalPaid)}</strong> / {formatVnd(summary.totalExpected)} ({summary.paidCount}/{teamRows.length} thành viên) • Chế độ chỉ xem
+            <p className="text-[13px] text-slate-500 mt-0.5 tabular-nums">
+              Đã thu <span className="font-bold text-slate-900 dark:text-white">{formatVnd(summary.totalPaid)}</span> /{" "}
+              {formatVnd(summary.totalExpected)} ({summary.paidCount}/{teamRows.length} thành viên)
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
-              {(
-                [
-                  ["ALL", "Tất cả"],
-                  ["PAID", `Đã đóng (${summary.paidCount})`],
-                  ["PENDING", `Chờ duyệt (${summary.pendingCount})`],
-                  ["UNPAID", `Chưa đóng (${summary.unpaidCount})`],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setStatusFilter(key)}
-                  className={`px-2.5 py-1 rounded-lg transition ${
-                    statusFilter === key
-                      ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
-                      : "text-slate-500"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          <div className="inline-flex items-center p-1 h-9 rounded-full bg-slate-100/90 dark:bg-slate-800 text-xs font-semibold">
+            {(
+              [
+                ["ALL", "Tất cả"],
+                ["PAID", `Đã đóng (${summary.paidCount})`],
+                ["PENDING", `Chờ duyệt (${summary.pendingCount})`],
+                ["UNPAID", `Chưa đóng (${summary.unpaidCount})`],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setStatusFilter(key)}
+                className={`px-3 h-7 rounded-full transition cursor-pointer ${
+                  statusFilter === key
+                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
+                    : "text-slate-600 dark:text-slate-300 hover:text-slate-900"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
-        <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+        <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
           <div
             className="h-full bg-teal-600 rounded-full transition-all duration-500"
             style={{ width: `${summary.percent}%` }}
@@ -560,11 +559,9 @@ export const AiMemberView: React.FC = () => {
         </div>
 
         {!activePeriod ? (
-          <p className="text-xs text-center text-slate-500 py-8">
-            Leader chưa mở đợt thu nào.
-          </p>
+          <p className="text-[13px] text-center text-slate-400 py-8">Chưa có đợt thu nào.</p>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredTeamRows.map((row) => {
               const isMe =
                 currentUser && row.memberName.trim().toLowerCase() === currentUser.name.trim().toLowerCase();
@@ -574,51 +571,55 @@ export const AiMemberView: React.FC = () => {
               return (
                 <div
                   key={row.memberName}
-                  className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                  className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 ${
                     isMe
-                      ? "border-teal-400 dark:border-teal-700 ring-1 ring-teal-500/20"
-                      : "border-slate-200 dark:border-slate-800"
+                      ? "border-teal-400/90 dark:border-teal-700 ring-1 ring-teal-500/20"
+                      : "border-slate-200/90 dark:border-slate-800"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-black text-sm text-slate-900 dark:text-white truncate">
+                      <span className="font-bold text-[15px] text-slate-900 dark:text-white truncate">
                         {row.memberName}
                       </span>
                       {isMe && (
-                        <Badge className="bg-teal-600 text-white text-[10px] font-bold">Bạn</Badge>
+                        <span className="px-2 py-0.5 rounded-full bg-teal-700 text-white text-[11px] font-semibold">
+                          Bạn
+                        </span>
                       )}
                     </div>
-                    <Badge variant="outline" className="text-[10px] font-bold">
-                      {row.role}
-                    </Badge>
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-semibold">
+                      {formatRoleLabel(row.role)}
+                    </span>
                   </div>
 
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 font-bold text-[11px]">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 font-semibold text-xs">
                       {row.packageName}
                     </span>
-                    <span className="font-bold text-slate-600 dark:text-slate-300">{formatVnd(row.amount)}</span>
+                    <span className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                      {formatVnd(row.amount)}/tháng
+                    </span>
                   </div>
 
                   <div
-                    className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between ${
+                    className={`px-3.5 py-2.5 rounded-xl border text-[13px] font-semibold flex items-center justify-between ${
                       isPaid
-                        ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300"
+                        ? "bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300"
                         : isPending
-                        ? "bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300"
+                        ? "bg-blue-50/90 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300"
                         : isRejected
-                        ? "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300"
-                        : "bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300"
+                        ? "bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300"
+                        : "bg-amber-50/60 dark:bg-amber-950/30 border-amber-200/90 dark:border-amber-800 text-amber-800 dark:text-amber-300"
                     }`}
                   >
                     <span className="inline-flex items-center gap-1.5">
                       {isPaid ? (
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <CheckCircle2 className="w-4 h-4" />
                       ) : isRejected ? (
-                        <XCircle className="w-3.5 h-3.5" />
+                        <XCircle className="w-4 h-4" />
                       ) : (
-                        <Clock className="w-3.5 h-3.5" />
+                        <Clock className="w-4 h-4" />
                       )}
                       <span>
                         {isPaid
@@ -631,7 +632,7 @@ export const AiMemberView: React.FC = () => {
                       </span>
                     </span>
                     {isPaid && row.payment?.approved_at && (
-                      <span className="text-[10px] opacity-75">{row.payment.approved_at}</span>
+                      <span className="text-[11px] font-medium opacity-75">{row.payment.approved_at}</span>
                     )}
                   </div>
                 </div>
@@ -643,52 +644,51 @@ export const AiMemberView: React.FC = () => {
 
       {/* Personal Payment History */}
       {myPaymentsHistory.length > 0 && (
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-xs space-y-3">
-          <h3 className="text-sm font-black text-slate-900 dark:text-white">
-            Lịch sử đóng tiền AI của bạn
+        <div className="bg-white dark:bg-slate-900 rounded-[22px] border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] space-y-3">
+          <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
+            Lịch sử đóng tiền của bạn
           </h3>
           <div className="overflow-x-auto">
-            <table className="w-full text-xs">
+            <table className="w-full text-[13px]">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                  <th className="text-left py-2 pr-3 font-bold">Đợt</th>
-                  <th className="text-left py-2 pr-3 font-bold">Gói</th>
-                  <th className="text-left py-2 pr-3 font-bold">Số tiền</th>
-                  <th className="text-left py-2 pr-3 font-bold">Trạng thái</th>
-                  <th className="text-left py-2 pr-3 font-bold">Thời gian duyệt</th>
-                  <th className="text-right py-2 font-bold">Minh chứng</th>
+                <tr className="border-b border-slate-200/80 dark:border-slate-800 text-xs text-slate-500">
+                  <th className="text-left py-2.5 pr-3 font-semibold">Đợt</th>
+                  <th className="text-left py-2.5 pr-3 font-semibold">Gói</th>
+                  <th className="text-left py-2.5 pr-3 font-semibold">Số tiền</th>
+                  <th className="text-left py-2.5 pr-3 font-semibold">Trạng thái</th>
+                  <th className="text-left py-2.5 pr-3 font-semibold">Ngày duyệt</th>
+                  <th className="text-right py-2.5 font-semibold">Minh chứng</th>
                 </tr>
               </thead>
               <tbody>
                 {myPaymentsHistory.map((item) => (
                   <tr key={item.id} className="border-b border-slate-100 dark:border-slate-800/60">
-                    <td className="py-2.5 pr-3 font-bold">{item.month_label}</td>
-                    <td className="py-2.5 pr-3">{item.package_name}</td>
-                    <td className="py-2.5 pr-3 font-bold">{formatVnd(item.amount)}</td>
-                    <td className="py-2.5 pr-3">
-                      <Badge
-                        variant="outline"
-                        className={
+                    <td className="py-3 pr-3 font-semibold">{item.month_label}</td>
+                    <td className="py-3 pr-3">{item.package_name}</td>
+                    <td className="py-3 pr-3 font-semibold tabular-nums">{formatVnd(item.amount)}</td>
+                    <td className="py-3 pr-3">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                           item.status === "PAID"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                             : item.status === "PENDING"
-                            ? "bg-blue-50 text-blue-700 border-blue-200"
-                            : "bg-rose-50 text-rose-700 border-rose-200"
-                        }
+                            ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                            : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                        }`}
                       >
                         {item.status === "PAID" ? "Đã đóng" : item.status === "PENDING" ? "Chờ duyệt" : "Từ chối"}
-                      </Badge>
+                      </span>
                     </td>
-                    <td className="py-2.5 pr-3 text-slate-500">{item.approved_at || "—"}</td>
-                    <td className="py-2.5 text-right">
+                    <td className="py-3 pr-3 text-slate-500">{item.approved_at || "—"}</td>
+                    <td className="py-3 text-right">
                       {item.drive_url ? (
                         <a
                           href={item.drive_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-bold hover:underline"
+                          className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold hover:underline"
                         >
-                          Xem Drive <ExternalLink className="w-3 h-3" />
+                          Drive <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       ) : (
                         "—"

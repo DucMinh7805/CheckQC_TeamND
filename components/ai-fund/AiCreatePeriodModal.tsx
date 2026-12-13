@@ -122,37 +122,36 @@ const AiCreatePeriodForm: React.FC<{
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        <div className="space-y-1.5">
-          <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-            Tháng / Nhãn đợt thu (Leader tự ghi) *
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Tháng / Đợt thu *
           </label>
           <Input
             value={monthLabel}
             onChange={(e) => setMonthLabel(e.target.value)}
-            placeholder="VD: 12/2026 hoặc 01/2027"
-            className="rounded-xl font-bold"
+            placeholder="VD: 12/2026"
+            className="rounded-xl h-9 text-[13px] font-semibold"
           />
-          <p className="text-[11px] text-slate-500">
-            Nội dung CK tự động:{" "}
-            <span className="font-bold text-teal-700 dark:text-teal-400">{previewTransfer}</span>
+          <p className="text-xs text-slate-500">
+            CK: <span className="font-semibold text-teal-700 dark:text-teal-400">{previewTransfer}</span>
           </p>
         </div>
 
-        <div className="space-y-1.5">
-          <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-            Gói AI mặc định
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Gói AI
           </label>
           <Input
             value={defaultPackage}
             onChange={(e) => setDefaultPackage(e.target.value)}
             placeholder="Gemini Pro"
-            className="rounded-xl font-bold"
+            className="rounded-xl h-9 text-[13px] font-semibold"
           />
         </div>
 
-        <div className="space-y-1.5">
-          <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-            Số tiền / người (VNĐ)
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Số tiền / người ({formatVnd(amount)})
           </label>
           <Input
             type="number"
@@ -160,58 +159,55 @@ const AiCreatePeriodForm: React.FC<{
             step={1000}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            className="rounded-xl font-bold"
+            className="rounded-xl h-9 text-[13px] font-semibold tabular-nums"
           />
-          <p className="text-[11px] text-slate-500">
-            Hiển thị: <span className="font-bold">{formatVnd(amount)}</span>
-          </p>
         </div>
 
-        <div className="space-y-1.5">
-          <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-            Hạn đóng (dùng để nhắc chưa thanh toán)
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Hạn đóng
           </label>
           <Input
             type="date"
             value={dueDate}
             onChange={(e) => setDueDate(e.target.value)}
-            className="rounded-xl font-bold"
+            className="rounded-xl h-9 text-[13px] font-semibold"
           />
         </div>
       </div>
 
-      <div className="space-y-1.5">
-        <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-          Ghi chú đợt thu (tùy chọn)
+      <div className="space-y-1">
+        <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+          Ghi chú (tùy chọn)
         </label>
         <Input
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="VD: Thu tiền gói Gemini Pro tháng 12, hạn cuối tháng..."
-          className="rounded-xl"
+          placeholder="Ghi chú đợt thu..."
+          className="rounded-xl h-9 text-[13px]"
         />
       </div>
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
             <Users className="w-3.5 h-3.5 text-teal-600" />
-            <span>Thành viên cần đóng đợt này ({selectedMembers.length}/{users.length})</span>
+            <span>Thành viên đóng ({selectedMembers.length}/{users.length})</span>
           </label>
           <div className="flex items-center gap-1.5">
-            <Button type="button" variant="outline" size="sm" onClick={selectAiRequiredOnly} className="h-7 text-[11px] rounded-lg font-bold">
-              Theo cột Quỹ AI
+            <Button type="button" variant="outline" size="sm" onClick={selectAiRequiredOnly} className="h-7 text-xs rounded-lg font-semibold">
+              Theo Quỹ AI
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => setSelectedMembers(users.map((u) => u.name))} className="h-7 text-[11px] rounded-lg font-bold">
-              Chọn tất cả
+            <Button type="button" variant="outline" size="sm" onClick={() => setSelectedMembers(users.map((u) => u.name))} className="h-7 text-xs rounded-lg font-semibold">
+              Tất cả
             </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedMembers([])} className="h-7 text-[11px] rounded-lg font-bold">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedMembers([])} className="h-7 text-xs rounded-lg font-semibold">
               Bỏ chọn
             </Button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto p-2.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700">
           {users.map((u) => {
             const checked = selectedMembers.includes(u.name);
             return (
@@ -219,16 +215,16 @@ const AiCreatePeriodForm: React.FC<{
                 key={u.name}
                 type="button"
                 onClick={() => toggleMember(u.name)}
-                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-left text-xs transition ${
+                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-xs transition cursor-pointer ${
                   checked
-                    ? "bg-teal-50 dark:bg-teal-950/50 border-teal-400 dark:border-teal-700 text-teal-900 dark:text-teal-200 font-bold"
-                    : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                    ? "bg-teal-50 dark:bg-teal-950/50 border-teal-300 dark:border-teal-700 text-teal-900 dark:text-teal-200 font-semibold"
+                    : "bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                 }`}
               >
                 <div className="min-w-0">
-                  <p className="truncate">{u.name}</p>
-                  <p className="text-[10px] opacity-70 truncate">
-                    {u.role}{u.ai_required ? " • Quỹ AI" : ""}
+                  <p className="truncate font-semibold">{u.name}</p>
+                  <p className="text-[11px] opacity-70 truncate">
+                    {u.role}{u.ai_required ? " · Quỹ AI" : ""}
                   </p>
                 </div>
                 {checked && <Check className="w-3.5 h-3.5 text-teal-600 flex-shrink-0" />}
@@ -239,12 +235,12 @@ const AiCreatePeriodForm: React.FC<{
       </div>
 
       <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-        <Button type="button" variant="outline" onClick={onClose} className="rounded-xl font-bold">
+        <Button type="button" variant="outline" onClick={onClose} className="rounded-xl font-semibold text-xs h-9">
           Hủy
         </Button>
-        <Button type="submit" disabled={isSaving} className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold px-5">
+        <Button type="submit" disabled={isSaving} className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-[13px] h-9 px-5">
           {isSaving && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
-          {editingPeriod ? "Lưu thay đổi" : "Mở đợt thu ngay"}
+          {editingPeriod ? "Lưu thay đổi" : "Tạo đợt thu"}
         </Button>
       </div>
     </form>
@@ -261,13 +257,13 @@ export const AiCreatePeriodModal: React.FC<AiCreatePeriodModalProps> = ({
 }) => {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100%-1rem)] max-w-2xl max-h-[90vh] flex flex-col p-0 overflow-hidden bg-white dark:bg-slate-900 rounded-3xl">
-        <DialogHeader className="p-5 border-b border-slate-100 dark:border-slate-800">
-          <DialogTitle className="flex items-center gap-2.5 text-lg font-black text-slate-900 dark:text-white">
-            <span className="p-2 rounded-xl bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300">
-              <CalendarPlus className="w-5 h-5" />
+      <DialogContent className="w-[calc(100%-1rem)] max-w-2xl max-h-[90vh] flex flex-col p-0 overflow-hidden bg-white dark:bg-slate-900 rounded-2xl">
+        <DialogHeader className="px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+          <DialogTitle className="flex items-center gap-2.5 text-base font-bold text-slate-900 dark:text-white">
+            <span className="p-1.5 rounded-lg bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300">
+              <CalendarPlus className="w-4 h-4" />
             </span>
-            <span>{editingPeriod ? `Cập nhật đợt thu ${editingPeriod.monthLabel}` : "Tạo & gửi đợt thu Quỹ AI mới"}</span>
+            <span>{editingPeriod ? `Sửa đợt ${editingPeriod.monthLabel}` : "Tạo đợt thu mới"}</span>
           </DialogTitle>
         </DialogHeader>
 

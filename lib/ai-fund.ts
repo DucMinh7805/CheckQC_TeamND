@@ -74,6 +74,21 @@ export function formatVnd(amount: number | string | undefined): string {
   return num.toLocaleString("vi-VN") + " ₫";
 }
 
+export function formatDueDateVi(dateStr?: string): string {
+  const clean = String(dateStr || "").trim();
+  if (!clean) return "";
+  const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  return clean;
+}
+
+export function formatRoleLabel(role?: string): string {
+  const up = String(role || "").trim().toUpperCase();
+  if (up === "ADMIN") return "Admin";
+  if (up === "QC") return "QC";
+  return "Nội dung";
+}
+
 export function extractDriveFileId(url?: string, fallbackId?: string): string {
   if (fallbackId && fallbackId.trim()) return fallbackId.trim();
   const raw = String(url || "").trim();
