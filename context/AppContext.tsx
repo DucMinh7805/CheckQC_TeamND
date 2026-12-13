@@ -38,6 +38,7 @@ import {
   AiFundData,
   AiBillingPeriod,
   AiBankSettings,
+  AiPackageConfig,
   AppConfigMap,
 } from "@/types";
 import { DEFAULT_AI_BANK_SETTINGS } from "@/lib/ai-fund";
@@ -96,6 +97,7 @@ interface AppContextType {
   aiFund: AiFundData;
   aiPeriods: AiBillingPeriod[];
   aiBankSettings: AiBankSettings;
+  aiPackageConfig: AiPackageConfig | null;
   saveConfigToServer: (key: string, value: unknown) => Promise<boolean>;
   setAdminActiveTab: (tab: "TASKS" | "ASSIGNMENT_REPORT") => void;
   setImpersonatedRole: (role: "ADMIN" | "QC" | "WORKER" | null) => void;
@@ -942,6 +944,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return DEFAULT_AI_BANK_SETTINGS;
   }, [appConfig]);
 
+  const aiPackageConfig = useMemo<AiPackageConfig | null>(() => {
+    if (appConfig && appConfig.ai_package_config && typeof appConfig.ai_package_config === "object") {
+      return appConfig.ai_package_config;
+    }
+    if (aiFund.sources.length > 0) {
+      const s = aiFund.sources[0];
+      const activeUsers = listUsers.filter((u) => u.ai_required).map((u) => u.name);
+      return {
+        id: s.id || "SRC_PRIMARY",
+        packageName: s.name || "Gemini Pro",
+        monthlyCost: Number(s.monthly_cost) || 0,
+        owner: s.owner || "",
+        renewalDay: s.renewal_date || "Ngày 25",
+        splitMode: "EQUAL",
+        members: activeUsers,
+        customAmounts: {},
+        isActive: true,
+      };
+    }
+    return null;
+  }, [appConfig, aiFund.sources, listUsers]);
+
   return (
     <AppContext.Provider
       value={{
@@ -982,6 +1006,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         aiFund,
         aiPeriods,
         aiBankSettings,
+        aiPackageConfig,
         saveConfigToServer,
         setAdminActiveTab,
         setImpersonatedRole,

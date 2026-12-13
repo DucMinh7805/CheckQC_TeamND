@@ -7,15 +7,14 @@ import {
   AI_DRIVE_FOLDER_URL,
   ResolvedMemberPaymentRow,
   buildTransferContent,
-  buildVietQrUrl,
-  formatDueDateVi,
-  formatRoleLabel,
+  computeEqualShare,
+  formatTransferMonth,
   formatVnd,
+  normalizeMonthCompareKey,
   resolvePeriodMemberRows,
 } from "@/lib/ai-fund";
-import { AiBankSettings, AiBillingPeriod, AiSourceItem } from "@/types";
+import { AiBankSettings, AiBillingPeriod, AiPackageConfig } from "@/types";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -23,33 +22,30 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  BarChart3,
+  BellRing,
+  Check,
   CheckCircle2,
-  ChevronLeft,
   ChevronRight,
-  Clock,
+  Copy,
   Edit3,
-  ExternalLink,
   FolderOpen,
   Lock,
-  Loader2,
-  MailWarning,
-  Plus,
-  RefreshCw,
-  Settings,
-  Store,
+  QrCode,
+  SlidersHorizontal,
   Trash2,
   Unlock,
-  UserPlus,
-  Users,
-  XCircle,
 } from "lucide-react";
+import {
+  AiAvatar,
+  AiFundHeader,
+  AiRoleBadge,
+  AiStatusBadge,
+} from "./AiFundShared";
+import { AiPackageConfigModal } from "./AiPackageConfigModal";
+import { AiBankConfigModal } from "./AiBankConfigModal";
 import { AiCreatePeriodModal } from "./AiCreatePeriodModal";
-import { AiProofReviewModal } from "./AiProofReviewModal";
 import { AiReminderModal } from "./AiReminderModal";
-import { AiDashboardPanel } from "./AiDashboardPanel";
-
-type AdminSubTab = "COLLECT" | "SOURCES" | "DASHBOARD" | "SETTINGS";
+import { AiQuickReviewPanel } from "./AiQuickReviewPanel";
 
 export const AiAdminView: React.FC = () => {
   const {
@@ -58,112 +54,186 @@ export const AiAdminView: React.FC = () => {
     aiFund,
     aiPeriods,
     aiBankSettings,
+    aiPackageConfig,
     saveConfigToServer,
     loadData,
     isLoading,
+    logout,
+    theme,
+    toggleTheme,
   } = useApp();
 
-  const [subTab, setSubTab] = useState<AdminSubTab>("COLLECT");
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>("");
-  const [pkgFilter, setPkgFilter] = useState<"ALL" | "GEMINI_PRO" | "OTHER">("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PENDING" | "PAID" | "UNPAID">("ALL");
+  const [selectedMemberName, setSelectedMemberName] = useState<string>("");
+  const [mobileReviewOpen, setMobileReviewOpen] = useState<boolean>(false);
 
+  const [isPackageModalOpen, setIsPackageModalOpen] = useState<boolean>(false);
+  const [isBankModalOpen, setIsBankModalOpen] = useState<boolean>(false);
   const [isPeriodModalOpen, setIsPeriodModalOpen] = useState<boolean>(false);
   const [editingPeriod, setEditingPeriod] = useState<AiBillingPeriod | null>(null);
-  const [reviewRow, setReviewRow] = useState<ResolvedMemberPaymentRow | null>(null);
   const [isReminderOpen, setIsReminderOpen] = useState<boolean>(false);
-  const [isAddMemberOpen, setIsAddMemberOpen] = useState<boolean>(false);
+  const [copiedStk, setCopiedStk] = useState<boolean>(false);
 
-  // Toast feedback
   const [toastMsg, setToastMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const notify = (type: "ok" | "err", text: string) => {
     setToastMsg({ type, text });
-    setTimeout(() => setToastMsg(null), 4500);
+    setTimeout(() => setToastMsg(null), 4000);
   };
 
-  // Source form state
-  const [sourceForm, setSourceForm] = useState<{
-    id?: string;
-    name: string;
-    owner: string;
-    monthly_cost: string;
-    slots: string;
-    renewal_date: string;
-    status: string;
-    note: string;
-  }>({
-    name: "",
-    owner: "",
-    monthly_cost: "",
-    slots: "5",
-    renewal_date: "",
-    status: "Đang dùng",
-    note: "",
-  });
-  const [isSavingSource, setIsSavingSource] = useState<boolean>(false);
-
-  // Bank settings form state (derived until edited)
-  const [bankDraft, setBankDraft] = useState<AiBankSettings | null>(null);
-  const bankForm = bankDraft ?? aiBankSettings;
-  const updateBankField = (patch: Partial<AiBankSettings>) => {
-    setBankDraft((prev) => ({ ...(prev ?? aiBankSettings), ...patch }));
-  };
-  const [isSavingBank, setIsSavingBank] = useState<boolean>(false);
-  const [togglingUser, setTogglingUser] = useState<string>("");
-
-  // Add member form state
-  const [newMember, setNewMember] = useState({
-    name: "",
-    email: "",
-    pass: "1234",
-    role: "WORKER",
-    ai_package: "Gemini Pro",
-  });
-  const [isAddingMember, setIsAddingMember] = useState<boolean>(false);
-
-  const activePeriodIndex = useMemo(() => {
-    const idx = aiPeriods.findIndex((p) => p.id === selectedPeriodId);
-    return idx >= 0 ? idx : aiPeriods.length > 0 ? 0 : -1;
+  const activePeriod = useMemo(() => {
+    const found = aiPeriods.find((p) => p.id === selectedPeriodId);
+    return found || aiPeriods[0] || null;
   }, [aiPeriods, selectedPeriodId]);
-
-  const activePeriod = useMemo(
-    () => (activePeriodIndex >= 0 ? aiPeriods[activePeriodIndex] : null),
-    [aiPeriods, activePeriodIndex]
-  );
 
   const memberRows = useMemo(
     () => resolvePeriodMemberRows(activePeriod, listUsers, aiFund.payments),
     [activePeriod, listUsers, aiFund.payments]
   );
 
-  const filteredRows = useMemo(() => {
-    return memberRows.filter((r) => {
-      if (pkgFilter === "GEMINI_PRO" && !r.packageName.toLowerCase().includes("gemini")) return false;
-      if (pkgFilter === "OTHER" && r.packageName.toLowerCase().includes("gemini")) return false;
-      if (statusFilter === "PENDING" && r.status !== "PENDING") return false;
-      if (statusFilter === "PAID" && r.status !== "PAID") return false;
-      if (statusFilter === "UNPAID" && r.status !== "UNPAID" && r.status !== "REJECTED") return false;
-      return true;
-    });
-  }, [memberRows, pkgFilter, statusFilter]);
-
-  const summary = useMemo(() => {
-    const totalExpected = memberRows.reduce((s, r) => s + r.amount, 0);
-    const totalPaid = memberRows.filter((r) => r.status === "PAID").reduce((s, r) => s + r.amount, 0);
-    const paidCount = memberRows.filter((r) => r.status === "PAID").length;
-    const pendingCount = memberRows.filter((r) => r.status === "PENDING").length;
+  const counts = useMemo(() => {
+    const pending = memberRows.filter((r) => r.status === "PENDING").length;
+    const paid = memberRows.filter((r) => r.status === "PAID").length;
     const unpaidRows = memberRows.filter((r) => r.status === "UNPAID" || r.status === "REJECTED");
-    const percent = totalExpected > 0 ? Math.round((totalPaid / totalExpected) * 100) : 0;
     return {
-      totalExpected,
-      totalPaid,
-      paidCount,
-      pendingCount,
-      unpaidCount: unpaidRows.length,
+      all: memberRows.length,
+      pending,
+      paid,
+      unpaid: unpaidRows.length,
       unpaidRows,
-      percent,
     };
   }, [memberRows]);
+
+  const filteredRows = useMemo(() => {
+    return memberRows.filter((r) => {
+      if (statusFilter === "PENDING") return r.status === "PENDING";
+      if (statusFilter === "PAID") return r.status === "PAID";
+      if (statusFilter === "UNPAID") return r.status === "UNPAID" || r.status === "REJECTED";
+      return true;
+    });
+  }, [memberRows, statusFilter]);
+
+  // Selected row in Quick Review panel (auto-picks first PENDING row, or first filtered row)
+  const selectedRow = useMemo(() => {
+    if (memberRows.length === 0) return null;
+    if (selectedMemberName) {
+      const exact = memberRows.find(
+        (r) => r.memberName.toLowerCase() === selectedMemberName.toLowerCase()
+      );
+      if (exact) return exact;
+    }
+    return (
+      filteredRows.find((r) => r.status === "PENDING") ||
+      filteredRows[0] ||
+      memberRows.find((r) => r.status === "PENDING") ||
+      memberRows[0] ||
+      null
+    );
+  }, [memberRows, filteredRows, selectedMemberName]);
+
+  const summary = useMemo(() => {
+    const targetFromPeriod = memberRows.reduce((s, r) => s + r.amount, 0);
+    const target =
+      activePeriod?.packageCost && activePeriod.packageCost > 0
+        ? activePeriod.packageCost
+        : targetFromPeriod || aiPackageConfig?.monthlyCost || 0;
+    const collected = memberRows
+      .filter((r) => r.status === "PAID")
+      .reduce((s, r) => s + r.amount, 0);
+    const missing = Math.max(0, target - collected);
+    const percent = target > 0 ? Math.min(100, Math.round((collected / target) * 100)) : 0;
+    return { target, collected, missing, percent };
+  }, [memberRows, activePeriod, aiPackageConfig]);
+
+  // Historical matrix across up to 4 recent periods
+  const historyMatrix = useMemo(() => {
+    const periodsList = aiPeriods.slice(0, 4).reverse();
+    const norm = (s: string) => String(s || "").trim().toLowerCase();
+
+    const namesSeen = new Set<string>();
+    const orderedMembers: { name: string; role: string }[] = [];
+    const seedNames = [
+      ...memberRows.map((r) => r.memberName),
+      ...(aiPackageConfig?.members || []),
+    ];
+    seedNames.forEach((n) => {
+      const k = norm(n);
+      if (k && !namesSeen.has(k)) {
+        namesSeen.add(k);
+        const u = listUsers.find((user) => norm(user.name) === k);
+        orderedMembers.push({ name: u?.name || n, role: u?.role || "WORKER" });
+      }
+    });
+
+    const rows = orderedMembers.map((mem) => {
+      const k = norm(mem.name);
+      let totalPaid = 0;
+      const cells = periodsList.map((period) => {
+        const pRows = resolvePeriodMemberRows(period, listUsers, aiFund.payments);
+        const match = pRows.find((r) => norm(r.memberName) === k);
+        if (!match) return { periodId: period.id, status: "NONE" as const, amount: 0 };
+        if (match.status === "PAID") totalPaid += match.amount;
+        return { periodId: period.id, status: match.status, amount: match.amount };
+      });
+      return { name: mem.name, role: mem.role, cells, totalPaid };
+    });
+
+    return { periodsList, rows };
+  }, [aiPeriods, memberRows, aiPackageConfig, listUsers, aiFund.payments]);
+
+  // Handlers
+  const handleSavePackageConfig = async (cfg: AiPackageConfig) => {
+    const ok = await saveConfigToServer("ai_package_config", cfg);
+    if (!ok) throw new Error("Không lưu được cấu hình gói AI lên Config.");
+
+    // Sync Users Sheet col E (batch or fallback)
+    const memberSet = new Set(cfg.members.map((m) => m.trim().toLowerCase()));
+    try {
+      await postAppData({
+        action: "AI_SYNC_USERS_FLAGS",
+        package_name: cfg.packageName,
+        members: cfg.members,
+      });
+    } catch {
+      // Fallback for older GAS if AI_SYNC_USERS_FLAGS is not deployed yet
+      const changed = listUsers.filter(
+        (u) => Boolean(u.ai_required) !== memberSet.has(u.name.trim().toLowerCase())
+      );
+      for (const u of changed) {
+        await postAppData({
+          action: "AI_TOGGLE_USER_FLAG",
+          name: u.name,
+          ai_required: memberSet.has(u.name.trim().toLowerCase()),
+          ai_package: cfg.packageName,
+        });
+      }
+    }
+
+    // Sync Quy_AI Sources table
+    await postAppData({
+      action: "AI_SAVE_SOURCE",
+      id: cfg.id || "SRC_PRIMARY",
+      name: cfg.packageName,
+      owner: cfg.owner,
+      monthly_cost: cfg.monthlyCost,
+      slots: cfg.members.length,
+      renewal_date: cfg.renewalDay,
+      status: "Đang dùng",
+      note:
+        cfg.splitMode === "EQUAL"
+          ? `Chia đều (${formatVnd(computeEqualShare(cfg.monthlyCost, cfg.members.length))}/người)`
+          : "Admin tự đặt từng người",
+    });
+
+    await loadData();
+    notify("ok", `Đã lưu cấu hình gói ${cfg.packageName}!`);
+  };
+
+  const handleSaveBankSettings = async (settings: AiBankSettings) => {
+    const ok = await saveConfigToServer("ai_bank_settings", settings);
+    if (!ok) throw new Error("Không lưu được tài khoản nhận tiền!");
+    notify("ok", "Đã cập nhật thông tin VietQR MB Bank!");
+  };
 
   const handleSavePeriod = async (period: AiBillingPeriod) => {
     const existsIdx = aiPeriods.findIndex((p) => p.id === period.id);
@@ -171,11 +241,43 @@ export const AiAdminView: React.FC = () => {
       existsIdx >= 0
         ? aiPeriods.map((p) => (p.id === period.id ? period : p))
         : [period, ...aiPeriods];
-
     const ok = await saveConfigToServer("ai_periods", nextPeriods);
     if (!ok) throw new Error("Không lưu được đợt thu lên Google Sheet Config.");
     setSelectedPeriodId(period.id);
-    notify("ok", `Đã lưu đợt thu ${period.monthLabel}!`);
+    notify("ok", `Đã lưu đợt thu Tháng ${period.monthLabel}!`);
+  };
+
+  const handleTogglePeriodStatus = async (period: AiBillingPeriod) => {
+    const nextStatus: "OPEN" | "CLOSED" = period.status === "CLOSED" ? "OPEN" : "CLOSED";
+    const nextPeriods = aiPeriods.map((p) =>
+      p.id === period.id ? { ...p, status: nextStatus } : p
+    );
+    const ok = await saveConfigToServer("ai_periods", nextPeriods);
+    if (ok) {
+      notify(
+        "ok",
+        nextStatus === "CLOSED"
+          ? `Đã chốt đợt Tháng ${period.monthLabel}.`
+          : `Đã mở lại đợt Tháng ${period.monthLabel}.`
+      );
+    } else {
+      notify("err", "Không thể cập nhật trạng thái đợt!");
+    }
+  };
+
+  const handleDeletePeriod = async (period: AiBillingPeriod) => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Xóa đợt thu "${period.monthLabel}" khỏi danh sách?`)
+    ) {
+      return;
+    }
+    const nextPeriods = aiPeriods.filter((p) => p.id !== period.id);
+    const ok = await saveConfigToServer("ai_periods", nextPeriods);
+    if (ok) {
+      if (selectedPeriodId === period.id) setSelectedPeriodId(nextPeriods[0]?.id || "");
+      notify("ok", `Đã xóa đợt Tháng ${period.monthLabel}.`);
+    }
   };
 
   const handleApprovePayment = async (params: {
@@ -199,7 +301,10 @@ export const AiAdminView: React.FC = () => {
       send_receipt: params.sendReceipt,
     });
     await loadData();
-    notify("ok", `Đã duyệt đóng tiền cho ${params.row.memberName}${params.sendReceipt ? " & gửi biên lai Mail" : ""}!`);
+    notify(
+      "ok",
+      `Đã xác nhận ${params.row.memberName} đã đóng${params.sendReceipt ? " & gửi biên lai" : ""}!`
+    );
   };
 
   const handleRejectPayment = async (params: { row: ResolvedMemberPaymentRow; reason: string }) => {
@@ -215,7 +320,7 @@ export const AiAdminView: React.FC = () => {
       rejected_by: currentUser?.name || "Admin",
     });
     await loadData();
-    notify("ok", `Đã từ chối minh chứng của ${params.row.memberName} & gửi Mail thông báo.`);
+    notify("ok", `Đã từ chối bill của ${params.row.memberName}.`);
   };
 
   const handleResetPayment = async (row: ResolvedMemberPaymentRow) => {
@@ -228,7 +333,7 @@ export const AiAdminView: React.FC = () => {
       package_name: row.packageName,
     });
     await loadData();
-    notify("ok", `Đã đặt lại trạng thái chưa đóng cho ${row.memberName}.`);
+    notify("ok", `Đã đặt lại chưa đóng cho ${row.memberName}.`);
   };
 
   const handleSendReminders = async (params: {
@@ -237,16 +342,16 @@ export const AiAdminView: React.FC = () => {
   }) => {
     if (!activePeriod) return;
     const portalUrl =
-      bankForm.portalUrl ||
+      aiBankSettings.portalUrl ||
       (typeof window !== "undefined" ? `${window.location.origin}/quy-ai` : "");
     const res = await postAppData({
       action: "AI_SEND_REMINDER",
       month_label: activePeriod.monthLabel,
       due_date: activePeriod.dueDate || "",
-      bank_code: bankForm.bankCode,
-      bank_name: bankForm.bankName,
-      account_number: bankForm.accountNumber,
-      account_name: bankForm.accountName,
+      bank_code: aiBankSettings.bankCode,
+      bank_name: aiBankSettings.bankName,
+      account_number: aiBankSettings.accountNumber,
+      account_name: aiBankSettings.accountName,
       custom_note: params.customNote,
       portal_url: portalUrl,
       recipients: params.recipients.map((r) => ({
@@ -256,149 +361,52 @@ export const AiAdminView: React.FC = () => {
         package_name: r.packageName,
       })),
     });
-    notify("ok", res?.message || `Đã gửi email nhắc tới ${params.recipients.length} thành viên.`);
+    notify("ok", res?.message || `Đã gửi nhắc tới ${params.recipients.length} thành viên.`);
   };
 
-  const handleTogglePeriodStatus = async (period: AiBillingPeriod) => {
-    const nextStatus: "OPEN" | "CLOSED" = period.status === "CLOSED" ? "OPEN" : "CLOSED";
-    const nextPeriods = aiPeriods.map((p) =>
-      p.id === period.id ? { ...p, status: nextStatus } : p
-    );
-    const ok = await saveConfigToServer("ai_periods", nextPeriods);
-    if (ok) {
-      notify("ok", nextStatus === "CLOSED" ? `Đã chốt đóng đợt ${period.monthLabel}.` : `Đã mở lại đợt ${period.monthLabel}.`);
-    } else {
-      notify("err", "Không thể cập nhật trạng thái đợt thu!");
-    }
-  };
-
-  const handleDeletePeriod = async (period: AiBillingPeriod) => {
-    if (typeof window !== "undefined" && !window.confirm(`Xóa đợt thu "${period.monthLabel}" khỏi danh sách? (Lịch sử giao dịch trong Sheet vẫn được giữ nguyên)`)) {
-      return;
-    }
-    const nextPeriods = aiPeriods.filter((p) => p.id !== period.id);
-    const ok = await saveConfigToServer("ai_periods", nextPeriods);
-    if (ok) {
-      if (selectedPeriodId === period.id) {
-        setSelectedPeriodId(nextPeriods[0]?.id || "");
-      }
-      notify("ok", `Đã xóa đợt thu ${period.monthLabel}.`);
-    } else {
-      notify("err", "Không thể xóa đợt thu!");
-    }
-  };
-
-  const handleSaveSource = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!sourceForm.name.trim()) return;
-    setIsSavingSource(true);
+  const copyStk = async () => {
     try {
-      await postAppData({
-        action: "AI_SAVE_SOURCE",
-        id: sourceForm.id,
-        name: sourceForm.name.trim(),
-        owner: sourceForm.owner.trim(),
-        monthly_cost: Number(sourceForm.monthly_cost) || 0,
-        slots: Number(sourceForm.slots) || 0,
-        renewal_date: sourceForm.renewal_date.trim(),
-        status: sourceForm.status,
-        note: sourceForm.note.trim(),
-      });
-      setSourceForm({
-        name: "",
-        owner: "",
-        monthly_cost: "",
-        slots: "5",
-        renewal_date: "",
-        status: "Đang dùng",
-        note: "",
-      });
-      await loadData();
-      notify("ok", "Đã lưu nguồn mua gói AI vào tab Quy_AI!");
-    } catch (err: unknown) {
-      notify("err", err instanceof Error ? err.message : "Lỗi lưu nguồn mua!");
-    } finally {
-      setIsSavingSource(false);
-    }
+      await navigator.clipboard.writeText(aiBankSettings.accountNumber);
+      setCopiedStk(true);
+      setTimeout(() => setCopiedStk(false), 1800);
+    } catch {}
   };
 
-  const handleDeleteSource = async (src: AiSourceItem) => {
-    try {
-      await postAppData({ action: "AI_DELETE_SOURCE", id: src.id });
-      await loadData();
-      notify("ok", `Đã xóa nguồn "${src.name}".`);
-    } catch (err: unknown) {
-      notify("err", err instanceof Error ? err.message : "Lỗi xóa nguồn mua!");
-    }
+  const selectMemberForReview = (name: string, openMobileSheet = false) => {
+    setSelectedMemberName(name);
+    if (openMobileSheet) setMobileReviewOpen(true);
   };
 
-  const handleSaveBankSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSavingBank(true);
-    try {
-      const payload: AiBankSettings = {
-        ...bankForm,
-        portalUrl:
-          bankForm.portalUrl?.trim() ||
-          (typeof window !== "undefined" ? `${window.location.origin}/quy-ai` : ""),
-      };
-      const ok = await saveConfigToServer("ai_bank_settings", payload);
-      if (ok) {
-        setBankDraft(null);
-        notify("ok", "Đã lưu thông tin VietQR & cấu hình Quỹ AI!");
-      } else {
-        notify("err", "Không thể lưu cấu hình!");
-      }
-    } finally {
-      setIsSavingBank(false);
-    }
-  };
-
-  const handleToggleUserAi = async (name: string, nextRequired: boolean, pkg = "Gemini Pro") => {
-    setTogglingUser(name);
-    try {
-      await postAppData({
-        action: "AI_TOGGLE_USER_FLAG",
-        name,
-        ai_required: nextRequired,
-        ai_package: pkg,
-      });
-      await loadData();
-      notify("ok", `Đã ${nextRequired ? "bật" : "tắt"} đóng Quỹ AI cho ${name}.`);
-    } catch (err: unknown) {
-      notify("err", err instanceof Error ? err.message : "Lỗi cập nhật sheet Users!");
-    } finally {
-      setTogglingUser("");
-    }
-  };
-
-  const handleAddMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newMember.name.trim()) return;
-    setIsAddingMember(true);
-    try {
-      await postAppData({
-        action: "AI_ADD_MEMBER",
-        ...newMember,
-      });
-      await loadData();
-      setIsAddMemberOpen(false);
-      setNewMember({ name: "", email: "", pass: "1234", role: "WORKER", ai_package: "Gemini Pro" });
-      notify("ok", "Đã thêm thành viên đóng Quỹ AI vào sheet Users!");
-    } catch (err: unknown) {
-      notify("err", err instanceof Error ? err.message : "Lỗi thêm thành viên!");
-    } finally {
-      setIsAddingMember(false);
-    }
-  };
+  const sampleTransferNote = `[Tên] - Tien AI ${formatTransferMonth(activePeriod?.monthLabel || "12/2026")}`;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5">
+    <div className="min-h-screen bg-[#EEF3F8] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 transition-colors pb-10">
+      <AiFundHeader
+        isAdmin
+        userName={currentUser?.name || "Admin"}
+        userRole={currentUser?.role || "ADMIN"}
+        theme={theme}
+        toggleTheme={toggleTheme}
+        onRefresh={() => loadData()}
+        onLogout={logout}
+        isLoading={isLoading}
+        periods={aiPeriods}
+        activePeriod={activePeriod}
+        onSelectPeriod={(id) => {
+          setSelectedPeriodId(id);
+          setSelectedMemberName("");
+        }}
+        onCreatePeriod={() => {
+          setEditingPeriod(null);
+          setIsPeriodModalOpen(true);
+        }}
+      />
+
       {toastMsg && (
         <div
           className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl shadow-lg border text-[13px] font-semibold animate-in fade-in slide-in-from-bottom-3 ${
             toastMsg.type === "ok"
-              ? "bg-teal-700 text-white border-teal-600"
+              ? "bg-[#0284C7] text-white border-sky-500"
               : "bg-rose-600 text-white border-rose-500"
           }`}
         >
@@ -406,901 +414,582 @@ export const AiAdminView: React.FC = () => {
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-teal-700 dark:text-teal-400 flex items-center gap-1.5">
-            <span>QUỸ AI</span>
-            <span className="opacity-50">•</span>
-            <span>{activePeriod?.dueDate ? `HẠN ${formatDueDateVi(activePeriod.dueDate)}` : "CHƯA CÓ ĐỢT"}</span>
-            <span className="opacity-50">•</span>
-            <span className="tabular-nums">{formatVnd(activePeriod?.defaultAmount || bankForm.defaultAmount)}/NGƯỜI</span>
-          </p>
-          <h1 className="text-[22px] sm:text-[26px] font-extrabold text-slate-900 dark:text-white tracking-tight leading-snug mt-0.5">
-            Quản lý thu tiền AI
-          </h1>
-        </div>
+      <main className="max-w-[1440px] mx-auto px-3 sm:px-6 pt-5 space-y-4">
+        {/* TẦNG 1: 3 THẺ BENTO CÂN ĐỐI ĐỀU NHAU */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+          {/* Card 1: Tiến độ thu Quỹ AI */}
+          <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-[#1E293B] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-5 flex flex-col justify-between gap-3.5">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] font-semibold text-slate-600 dark:text-slate-300">
+                  Tiến độ thu Quỹ AI
+                </span>
+                <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-300 text-xs font-bold tabular-nums">
+                  {summary.percent}%
+                </span>
+              </div>
 
-        {/* Single-row toolbar */}
-        <div className="flex flex-wrap items-center gap-2">
-          <nav
-            aria-label="Phân hệ Quỹ AI"
-            className="inline-flex items-center p-1 rounded-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
-          >
-            <button
-              type="button"
-              onClick={() => setSubTab("COLLECT")}
-              className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-[13px] font-semibold transition cursor-pointer ${
-                subTab === "COLLECT"
-                  ? "bg-teal-700 text-white shadow-xs"
-                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Thu tiền</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab("SOURCES")}
-              className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-[13px] font-semibold transition cursor-pointer ${
-                subTab === "SOURCES"
-                  ? "bg-teal-700 text-white shadow-xs"
-                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-              }`}
-            >
-              <Store className="w-3.5 h-3.5" />
-              <span>Nguồn mua ({aiFund.sources.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab("DASHBOARD")}
-              className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-[13px] font-semibold transition cursor-pointer ${
-                subTab === "DASHBOARD"
-                  ? "bg-teal-700 text-white shadow-xs"
-                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Thống kê</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab("SETTINGS")}
-              className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-[13px] font-semibold transition cursor-pointer ${
-                subTab === "SETTINGS"
-                  ? "bg-teal-700 text-white shadow-xs"
-                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-              }`}
-            >
-              <Settings className="w-3.5 h-3.5" />
-              <span>Cài đặt</span>
-            </button>
-          </nav>
+              <div className="flex items-baseline gap-1.5 flex-wrap">
+                <span className="text-[24px] font-extrabold text-[#0C4A6E] dark:text-white tabular-nums tracking-tight">
+                  {formatVnd(summary.collected)}
+                </span>
+                <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                  / {formatVnd(summary.target)} ({counts.paid}/{counts.all} người)
+                </span>
+              </div>
 
-          <Button
-            onClick={() => {
-              setEditingPeriod(null);
-              setIsPeriodModalOpen(true);
-            }}
-            className="rounded-full bg-teal-700 hover:bg-teal-800 text-white font-semibold text-[13px] h-10 px-4 shadow-xs gap-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tạo đợt</span>
-          </Button>
+              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#0284C7] dark:bg-[#3B82F6] transition-all duration-500"
+                  style={{ width: `${summary.percent}%` }}
+                />
+              </div>
 
-          <Button
-            variant="outline"
-            onClick={() => setIsAddMemberOpen(true)}
-            className="rounded-full bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 font-semibold text-[13px] h-10 px-3.5 gap-1.5"
-          >
-            <UserPlus className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-            <span className="hidden sm:inline">Thành viên</span>
-          </Button>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                  Còn thiếu:{" "}
+                  <strong className="text-slate-800 dark:text-slate-100">
+                    {formatVnd(summary.missing)}
+                  </strong>
+                </span>
+                {activePeriod && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPeriod(activePeriod);
+                        setIsPeriodModalOpen(true);
+                      }}
+                      title="Sửa đợt thu"
+                      aria-label="Sửa đợt thu"
+                      className="p-1 rounded-lg text-slate-400 hover:text-[#0284C7] hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePeriod(activePeriod)}
+                      title="Xóa đợt thu"
+                      aria-label="Xóa đợt thu"
+                      className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
 
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => loadData()}
-            disabled={isLoading}
-            title="Đồng bộ dữ liệu"
-            aria-label="Đồng bộ dữ liệu"
-            className="rounded-full bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 h-10 w-10"
-          >
-            <RefreshCw className={`w-4 h-4 text-slate-600 dark:text-slate-300 ${isLoading ? "animate-spin" : ""}`} />
-          </Button>
-        </div>
-      </div>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!activePeriod || counts.unpaid === 0}
+                onClick={() => setIsReminderOpen(true)}
+                className="rounded-xl h-9 text-xs font-semibold border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 whitespace-nowrap"
+              >
+                <BellRing className="w-3.5 h-3.5 mr-1.5 text-amber-600 dark:text-amber-400" />
+                Nhắc đóng ({counts.unpaid})
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!activePeriod}
+                onClick={() => activePeriod && handleTogglePeriodStatus(activePeriod)}
+                className="rounded-xl h-9 text-xs font-semibold border-sky-200 dark:border-sky-800 text-[#0369A1] dark:text-sky-300 bg-sky-50/50 dark:bg-sky-950/30 hover:bg-sky-50 whitespace-nowrap"
+              >
+                {activePeriod?.status === "CLOSED" ? (
+                  <>
+                    <Unlock className="w-3.5 h-3.5 mr-1.5" />
+                    Mở lại đợt
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                    Chốt đợt
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
 
-      {/* Period Switcher + Filters */}
-      {(subTab === "COLLECT" || subTab === "DASHBOARD") && (
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {aiPeriods.length > 0 ? (
-              <div className="inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-full px-1.5 h-9 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                <button
-                  type="button"
-                  disabled={activePeriodIndex >= aiPeriods.length - 1}
-                  onClick={() => {
-                    const next = aiPeriods[activePeriodIndex + 1];
-                    if (next) setSelectedPeriodId(next.id);
-                  }}
-                  className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
-                  title="Đợt cũ hơn"
-                  aria-label="Đợt cũ hơn"
-                >
-                  <ChevronLeft className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                </button>
-                <select
-                  id="admin-period-select"
-                  name="adminPeriod"
-                  aria-label="Chọn đợt thu"
-                  value={activePeriod?.id || ""}
-                  onChange={(e) => setSelectedPeriodId(e.target.value)}
-                  className="bg-transparent font-semibold text-[13px] px-2 py-1 outline-none cursor-pointer text-slate-900 dark:text-white"
-                >
-                  {aiPeriods.map((p) => (
-                    <option key={p.id} value={p.id} className="bg-white dark:bg-slate-900">
-                      Tháng {p.monthLabel}{p.status === "CLOSED" ? " (Đã chốt)" : ""}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={activePeriodIndex <= 0}
-                  onClick={() => {
-                    const prev = aiPeriods[activePeriodIndex - 1];
-                    if (prev) setSelectedPeriodId(prev.id);
-                  }}
-                  className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
-                  title="Đợt mới hơn"
-                  aria-label="Đợt mới hơn"
-                >
-                  <ChevronRight className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                </button>
+          {/* Card 2: Gói AI & Nguồn mua */}
+          <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-[#1E293B] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold text-[14px] text-[#0C4A6E] dark:text-slate-100 truncate">
+                  {aiPackageConfig ? `Gói AI ${aiPackageConfig.packageName}` : "Chưa có Gói AI"}
+                </span>
+                {aiPackageConfig && <AiStatusBadge status="ACTIVE" />}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsPackageModalOpen(true)}
+                className="rounded-xl h-8 px-2.5 text-xs font-semibold border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 whitespace-nowrap"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 mr-1 text-[#0284C7] dark:text-sky-400" />
+                Cấu hình
+              </Button>
+            </div>
+
+            {aiPackageConfig ? (
+              <div className="grid grid-cols-2 gap-2.5 flex-1">
+                <div className="p-2.5 rounded-xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/70 dark:border-slate-700/70 flex flex-col justify-center">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Giá gói / tháng</span>
+                  <span className="text-[14px] font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                    {formatVnd(aiPackageConfig.monthlyCost)}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/70 dark:border-slate-700/70 flex flex-col justify-center">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Chủ gói</span>
+                  <span className="text-[13px] font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                    {aiPackageConfig.owner || "Admin"} ({aiPackageConfig.renewalDay || "Ngày 25"})
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/70 dark:border-slate-700/70 flex flex-col justify-center">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Người tham gia</span>
+                  <span className="text-[13px] font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                    {aiPackageConfig.members.length} / {listUsers.length} nhân sự
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/70 dark:border-slate-700/70 flex flex-col justify-center">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Cách tính</span>
+                  <span className="text-[13px] font-bold text-[#0369A1] dark:text-sky-300 truncate mt-0.5">
+                    {aiPackageConfig.splitMode === "EQUAL"
+                      ? `Chia đều (${formatVnd(
+                          computeEqualShare(aiPackageConfig.monthlyCost, aiPackageConfig.members.length)
+                        )})`
+                      : "Tùy chỉnh từng người"}
+                  </span>
+                </div>
               </div>
             ) : (
-              <span className="text-[13px] font-medium text-slate-500">Chưa có đợt thu nào</span>
+              <div className="flex-1 flex flex-col items-center justify-center p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#172033] border border-dashed border-slate-300 dark:border-slate-700 text-center gap-2">
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Thiết lập gói mua để tự chia tiền &amp; chọn nhân sự đóng quỹ.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setIsPackageModalOpen(true)}
+                  className="rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold h-8"
+                >
+                  Thiết lập Gói AI
+                </Button>
+              </div>
             )}
+          </div>
 
-            {/* Compact grouped period utilities */}
-            <div className="inline-flex items-center h-9 px-1.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)] text-xs font-semibold text-slate-600 dark:text-slate-300">
-              {activePeriod && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingPeriod(activePeriod);
-                      setIsPeriodModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Sửa</span>
-                  </button>
-                  <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700" />
-                  <button
-                    type="button"
-                    onClick={() => handleTogglePeriodStatus(activePeriod)}
-                    className={`inline-flex items-center gap-1 px-2.5 h-7 rounded-full transition cursor-pointer ${
-                      activePeriod.status === "CLOSED"
-                        ? "text-amber-700 bg-amber-50 dark:bg-amber-950/50 dark:text-amber-300"
-                        : "hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
-                    }`}
-                  >
-                    {activePeriod.status === "CLOSED" ? (
-                      <Unlock className="w-3.5 h-3.5" />
-                    ) : (
-                      <Lock className="w-3.5 h-3.5" />
-                    )}
-                    <span>{activePeriod.status === "CLOSED" ? "Mở lại" : "Chốt sổ"}</span>
-                  </button>
-                  <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700" />
-                </>
+          {/* Card 3: Tài khoản nhận tiền */}
+          <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-[#1E293B] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-[14px] text-[#0C4A6E] dark:text-slate-100">
+                Tài khoản nhận tiền
+              </span>
+              <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-300 text-xs font-bold whitespace-nowrap">
+                {aiBankSettings.bankCode || "MB"} Bank
+              </span>
+            </div>
+
+            <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/70 dark:border-slate-700/70 space-y-2.5 flex-1 flex flex-col justify-center">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-500 dark:text-slate-400">STK</span>
+                <button
+                  type="button"
+                  onClick={copyStk}
+                  className="inline-flex items-center gap-1.5 font-bold text-[14px] text-slate-900 dark:text-white tabular-nums hover:text-[#0284C7] transition cursor-pointer"
+                  title="Sao chép số tài khoản"
+                >
+                  <span>{aiBankSettings.accountNumber}</span>
+                  {copiedStk ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-500 dark:text-slate-400">Nội dung</span>
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                  {sampleTransferNote}
+                </span>
+              </div>
+              {aiBankSettings.accountName && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Chủ TK</span>
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                    {aiBankSettings.accountName}
+                  </span>
+                </div>
               )}
+            </div>
 
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsBankModalOpen(true)}
+                className="rounded-xl h-9 text-xs font-semibold border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 whitespace-nowrap"
+              >
+                <QrCode className="w-3.5 h-3.5 mr-1.5 text-[#0284C7] dark:text-sky-400" />
+                Sửa QR
+              </Button>
               <a
                 href={AI_DRIVE_FOLDER_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-teal-700 dark:hover:text-teal-300 transition"
+                className="inline-flex items-center justify-center rounded-xl h-9 px-3 text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 transition whitespace-nowrap"
               >
-                <FolderOpen className="w-3.5 h-3.5 text-teal-600" />
-                <span>Drive</span>
-                <ExternalLink className="w-3 h-3 opacity-50" />
+                <FolderOpen className="w-3.5 h-3.5 mr-1.5 text-amber-600 dark:text-amber-400" />
+                Thư mục bill
               </a>
+            </div>
+          </div>
+        </section>
 
-              {activePeriod && (
-                <>
-                  <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700" />
-                  <button
+        {/* TẦNG 2: TRÁI (DANH SÁCH + LỊCH SỬ) | PHẢI (KHUNG XEM BILL & DUYỆT NHANH) */}
+        <section className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-4 items-stretch">
+          {/* Left column: Current period list + History matrix */}
+          <div className="flex flex-col gap-4 min-w-0">
+            {/* Danh sách đóng tiền đợt hiện tại */}
+            <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-[#1E293B] shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-[15px] font-bold text-[#0C4A6E] dark:text-slate-100">
+                    {activePeriod
+                      ? `Danh sách đóng tiền Tháng ${activePeriod.monthLabel}`
+                      : "Danh sách đóng tiền"}
+                  </h2>
+                  {activePeriod?.status === "CLOSED" && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-semibold">
+                      <Lock className="w-3 h-3" /> Đã chốt
+                    </span>
+                  )}
+                </div>
+
+                {/* Filter pills */}
+                <div className="flex items-center gap-1 flex-wrap bg-[#F8FAFC] dark:bg-[#172033] p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
+                  {(
+                    [
+                      { id: "ALL", label: `Tất cả (${counts.all})` },
+                      { id: "PENDING", label: `Chờ duyệt (${counts.pending})` },
+                      { id: "PAID", label: `Đã đóng (${counts.paid})` },
+                      { id: "UNPAID", label: `Chưa đóng (${counts.unpaid})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setStatusFilter(f.id)}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                        statusFilter === f.id
+                          ? "bg-[#0F172A] dark:bg-[#3B82F6] text-white shadow-2xs"
+                          : "text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {!activePeriod ? (
+                <div className="p-8 text-center space-y-3">
+                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    Chưa có đợt thu nào được mở.
+                  </p>
+                  <Button
                     type="button"
-                    onClick={() => handleDeletePeriod(activePeriod)}
-                    title="Xóa đợt thu"
-                    aria-label="Xóa đợt thu"
-                    className="inline-flex items-center justify-center w-7 h-7 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                    onClick={() => {
+                      if (!aiPackageConfig) setIsPackageModalOpen(true);
+                      else setIsPeriodModalOpen(true);
+                    }}
+                    className="rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold h-9 px-4"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                    {aiPackageConfig ? "+ Tạo đợt thu đầu tiên" : "Thiết lập Gói AI trước"}
+                  </Button>
+                </div>
+              ) : filteredRows.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Không có thành viên nào ở mục lọc này.
+                </div>
+              ) : (
+                <>
+                  {/* Desktop Table */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-[#F8FAFC] dark:bg-[#172033] border-b border-slate-200/80 dark:border-slate-700/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          <th className="py-2.5 px-4">Thành viên</th>
+                          <th className="py-2.5 px-3 text-right">Số tiền</th>
+                          <th className="py-2.5 px-3">Nội dung chuyển khoản</th>
+                          <th className="py-2.5 px-3 text-center">Trạng thái</th>
+                          <th className="py-2.5 px-4 text-right">Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-[13px]">
+                        {filteredRows.map((row) => {
+                          const isSelected =
+                            selectedRow?.memberName.toLowerCase() === row.memberName.toLowerCase();
+                          const ckContent = buildTransferContent(
+                            row.memberName,
+                            activePeriod.monthLabel
+                          );
+                          return (
+                            <tr
+                              key={row.memberName}
+                              onClick={() => selectMemberForReview(row.memberName)}
+                              className={`cursor-pointer transition ${
+                                isSelected
+                                  ? "bg-[#F0F9FF] dark:bg-[#172554]/50 border-l-[3px] border-l-[#0284C7] dark:border-l-[#3B82F6]"
+                                  : "hover:bg-slate-50/80 dark:hover:bg-slate-800/40 border-l-[3px] border-l-transparent"
+                              }`}
+                            >
+                              <td className="py-3 px-4">
+                                <div className="flex items-center gap-2.5">
+                                  <AiAvatar name={row.memberName} active={isSelected} size="sm" />
+                                  <span className="font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                                    {row.memberName}
+                                  </span>
+                                  <AiRoleBadge role={row.role} />
+                                </div>
+                              </td>
+                              <td className="py-3 px-3 text-right font-bold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                                {formatVnd(row.amount)}
+                              </td>
+                              <td className="py-3 px-3 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap">
+                                {ckContent}
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                <AiStatusBadge status={row.status} />
+                              </td>
+                              <td className="py-3 px-4 text-right whitespace-nowrap">
+                                {row.status === "PENDING" ? (
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] dark:text-sky-400">
+                                    Duyệt bill <ChevronRight className="w-3.5 h-3.5" />
+                                  </span>
+                                ) : row.status === "PAID" ? (
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] dark:text-sky-400">
+                                    Biên lai <ChevronRight className="w-3.5 h-3.5" />
+                                  </span>
+                                ) : (
+                                  <div
+                                    className="inline-flex items-center gap-1.5"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => selectMemberForReview(row.memberName, true)}
+                                      className="px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/50 text-[#0369A1] dark:text-sky-300 text-xs font-semibold hover:bg-sky-100 transition cursor-pointer"
+                                    >
+                                      Thu tiền
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setIsReminderOpen(true)}
+                                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                                    >
+                                      Nhắc
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Mobile Card List */}
+                  <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredRows.map((row) => {
+                      const isSelected =
+                        selectedRow?.memberName.toLowerCase() === row.memberName.toLowerCase();
+                      return (
+                        <button
+                          key={row.memberName}
+                          type="button"
+                          onClick={() => selectMemberForReview(row.memberName, true)}
+                          className={`w-full p-3.5 flex items-center justify-between gap-3 text-left transition cursor-pointer ${
+                            isSelected ? "bg-[#F0F9FF] dark:bg-[#172554]/50" : "bg-white dark:bg-[#111827]"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <AiAvatar name={row.memberName} active={isSelected} />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                                  {row.memberName}
+                                </span>
+                                <AiRoleBadge role={row.role} />
+                              </div>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                {buildTransferContent(row.memberName, activePeriod.monthLabel)}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                            <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                              {formatVnd(row.amount)}
+                            </span>
+                            <AiStatusBadge status={row.status} />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </>
               )}
             </div>
-          </div>
 
-          {subTab === "COLLECT" && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center p-1 h-9 rounded-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)] text-xs font-semibold">
-                {(["ALL", "GEMINI_PRO", "OTHER"] as const).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setPkgFilter(k)}
-                    className={`px-3 h-7 rounded-full transition cursor-pointer ${
-                      pkgFilter === k
-                        ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white"
-                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                    }`}
-                  >
-                    {k === "ALL" ? "Tất cả" : k === "GEMINI_PRO" ? "Gemini Pro" : "Khác"}
-                  </button>
-                ))}
-              </div>
-
-              <div className="inline-flex items-center p-1 h-9 rounded-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)] text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter("ALL")}
-                  className={`px-3 h-7 rounded-full transition cursor-pointer ${
-                    statusFilter === "ALL"
-                      ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white"
-                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                  }`}
-                >
-                  Tất cả
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter("PENDING")}
-                  className={`px-3 h-7 rounded-full transition cursor-pointer ${
-                    statusFilter === "PENDING"
-                      ? "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300"
-                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                  }`}
-                >
-                  Chờ duyệt{summary.pendingCount > 0 ? ` (${summary.pendingCount})` : ""}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter("PAID")}
-                  className={`px-3 h-7 rounded-full transition cursor-pointer ${
-                    statusFilter === "PAID"
-                      ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
-                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                  }`}
-                >
-                  Đã đóng
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter("UNPAID")}
-                  className={`px-3 h-7 rounded-full transition cursor-pointer ${
-                    statusFilter === "UNPAID"
-                      ? "bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300"
-                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                  }`}
-                >
-                  Chưa đóng
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* SUB-TAB 1: COLLECT */}
-      {subTab === "COLLECT" && (
-        <div className="bg-white dark:bg-slate-900 rounded-[22px] border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] space-y-5">
-          {/* Progress header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
-            <div>
-              <h2 className="text-[16px] font-bold text-slate-900 dark:text-white">
-                Tiến độ thu tiền {activePeriod ? `tháng ${activePeriod.monthLabel}` : ""}
-              </h2>
-              <p className="text-[13px] text-slate-500 mt-0.5 tabular-nums">
-                Đã thu <span className="font-bold text-slate-900 dark:text-white">{formatVnd(summary.totalPaid)}</span> /{" "}
-                {formatVnd(summary.totalExpected)} ({summary.paidCount}/{memberRows.length} thành viên)
-                {activePeriod?.note ? ` · ${activePeriod.note}` : ""}
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-2 w-full sm:w-80">
-              <div className="flex items-center justify-between gap-3 text-xs font-semibold">
-                <div className="flex items-center gap-3 tabular-nums">
-                  <span className="text-emerald-700 dark:text-emerald-400">{summary.paidCount} đã đóng</span>
-                  {summary.pendingCount > 0 && (
-                    <span className="text-blue-700 dark:text-blue-400">{summary.pendingCount} chờ duyệt</span>
-                  )}
-                  <span className="text-amber-700 dark:text-amber-400">{summary.unpaidCount} chưa đóng</span>
+            {/* Lịch sử đóng tiền theo tháng */}
+            {historyMatrix.periodsList.length > 0 && (
+              <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-[#1E293B] shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden flex-1">
+                <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <h2 className="text-[15px] font-bold text-[#0C4A6E] dark:text-slate-100">
+                    Lịch sử đóng tiền theo tháng
+                  </h2>
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    {historyMatrix.periodsList.length} đợt gần nhất
+                  </span>
                 </div>
 
-                {summary.unpaidCount > 0 && activePeriod && (
-                  <button
-                    type="button"
-                    onClick={() => setIsReminderOpen(true)}
-                    className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800 text-xs font-semibold transition cursor-pointer"
-                  >
-                    <MailWarning className="w-3.5 h-3.5" />
-                    <span>Gửi nhắc</span>
-                  </button>
-                )}
-              </div>
-              <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-teal-600 rounded-full transition-all duration-500"
-                  style={{ width: `${summary.percent}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Member Cards Grid */}
-          {!activePeriod ? (
-            <div className="py-12 text-center space-y-3">
-              <p className="text-sm font-semibold text-slate-500">Chưa có đợt thu nào.</p>
-              <Button
-                onClick={() => {
-                  setEditingPeriod(null);
-                  setIsPeriodModalOpen(true);
-                }}
-                className="rounded-full bg-teal-700 hover:bg-teal-800 text-white font-semibold text-[13px] px-5"
-              >
-                <Plus className="w-4 h-4 mr-1.5" />
-                Tạo đợt thu đầu tiên
-              </Button>
-            </div>
-          ) : filteredRows.length === 0 ? (
-            <div className="py-10 text-center text-[13px] font-medium text-slate-500">
-              Không có thành viên khớp bộ lọc.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredRows.map((row) => {
-                const isPaid = row.status === "PAID";
-                const isPending = row.status === "PENDING";
-                const isRejected = row.status === "REJECTED";
-                return (
-                  <div
-                    key={row.memberName}
-                    className={`rounded-2xl border p-4 sm:p-5 transition hover:shadow-sm flex flex-col justify-between gap-4 ${
-                      isPending
-                        ? "border-blue-300/90 dark:border-blue-800 bg-blue-50/20 dark:bg-blue-950/10"
-                        : isPaid
-                        ? "border-emerald-200/90 dark:border-emerald-900 bg-white dark:bg-slate-900"
-                        : "border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300"
-                    }`}
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-bold text-[15px] text-slate-900 dark:text-white truncate">
-                          {row.memberName}
-                        </h3>
-                        <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-semibold flex-shrink-0">
-                          {formatRoleLabel(row.role)}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 text-xs font-semibold">
-                          {row.packageName}
-                        </span>
-                        <span className="text-[13px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
-                          {formatVnd(row.amount)}/tháng
-                        </span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setReviewRow(row)}
-                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-[13px] font-semibold transition cursor-pointer ${
-                        isPaid
-                          ? "bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/80"
-                          : isPending
-                          ? "bg-blue-50/90 dark:bg-blue-950/40 border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100/80"
-                          : isRejected
-                          ? "bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-100/80"
-                          : "bg-amber-50/60 dark:bg-amber-950/30 border-amber-200/90 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100/70"
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        {isPaid ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        ) : isRejected ? (
-                          <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                        ) : (
-                          <Clock className="w-4 h-4" />
-                        )}
-                        <span>
-                          {isPaid
-                            ? "Đã đóng"
-                            : isPending
-                            ? "Chờ duyệt"
-                            : isRejected
-                            ? "Từ chối"
-                            : "Chưa đóng"}
-                        </span>
-                      </span>
-                      <span className="text-xs font-medium opacity-80">
-                        {isPending ? "Duyệt ảnh" : isPaid ? "Biên lai" : "Xác nhận"}
-                      </span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* SUB-TAB 2: SOURCES */}
-      {subTab === "SOURCES" && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <form
-            onSubmit={handleSaveSource}
-            className="bg-white dark:bg-slate-900 rounded-[22px] border border-slate-200/80 dark:border-slate-800 p-5 space-y-3.5 h-fit shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
-          >
-            <h2 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Store className="w-4 h-4 text-teal-600" />
-              <span>{sourceForm.id ? "Cập nhật nguồn" : "Thêm nguồn mua"}</span>
-            </h2>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Tên gói / Tài khoản *</label>
-              <Input
-                value={sourceForm.name}
-                onChange={(e) => setSourceForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="VD: Gemini Pro - Team 1"
-                className="rounded-xl h-9 text-[13px]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Chủ tài khoản</label>
-              <Input
-                value={sourceForm.owner}
-                onChange={(e) => setSourceForm((p) => ({ ...p, owner: e.target.value }))}
-                placeholder="VD: Minh"
-                className="rounded-xl h-9 text-[13px]"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Chi phí / tháng</label>
-                <Input
-                  type="number"
-                  value={sourceForm.monthly_cost}
-                  onChange={(e) => setSourceForm((p) => ({ ...p, monthly_cost: e.target.value }))}
-                  placeholder="250000"
-                  className="rounded-xl h-9 text-[13px] tabular-nums"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Số slot</label>
-                <Input
-                  type="number"
-                  value={sourceForm.slots}
-                  onChange={(e) => setSourceForm((p) => ({ ...p, slots: e.target.value }))}
-                  placeholder="5"
-                  className="rounded-xl h-9 text-[13px] tabular-nums"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Ngày gia hạn</label>
-                <Input
-                  value={sourceForm.renewal_date}
-                  onChange={(e) => setSourceForm((p) => ({ ...p, renewal_date: e.target.value }))}
-                  placeholder="VD: Ngày 25"
-                  className="rounded-xl h-9 text-[13px]"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Trạng thái</label>
-                <select
-                  value={sourceForm.status}
-                  onChange={(e) => setSourceForm((p) => ({ ...p, status: e.target.value }))}
-                  className="w-full h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[13px] font-semibold"
-                >
-                  <option value="Đang dùng">Đang dùng</option>
-                  <option value="Tạm dừng">Tạm dừng</option>
-                </select>
-              </div>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Ghi chú</label>
-              <Input
-                value={sourceForm.note}
-                onChange={(e) => setSourceForm((p) => ({ ...p, note: e.target.value }))}
-                placeholder="Ghi chú..."
-                className="rounded-xl h-9 text-[13px]"
-              />
-            </div>
-            <div className="flex gap-2 pt-1">
-              {sourceForm.id && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    setSourceForm({
-                      name: "",
-                      owner: "",
-                      monthly_cost: "",
-                      slots: "5",
-                      renewal_date: "",
-                      status: "Đang dùng",
-                      note: "",
-                    })
-                  }
-                  className="rounded-xl text-xs font-semibold h-9"
-                >
-                  Hủy
-                </Button>
-              )}
-              <Button
-                type="submit"
-                disabled={isSavingSource}
-                className="flex-1 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-[13px] h-9"
-              >
-                {isSavingSource ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Plus className="w-4 h-4 mr-1.5" />}
-                {sourceForm.id ? "Cập nhật" : "Lưu nguồn"}
-              </Button>
-            </div>
-          </form>
-
-          <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-[22px] border border-slate-200/80 dark:border-slate-800 p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
-                Nguồn mua ({aiFund.sources.length})
-              </h3>
-              <span className="text-[13px] font-semibold text-teal-700 dark:text-teal-400 tabular-nums">
-                Tổng chi:{" "}
-                {formatVnd(
-                  aiFund.sources
-                    .filter((s) => s.status !== "Tạm dừng")
-                    .reduce((acc, s) => acc + (Number(s.monthly_cost) || 0), 0)
-                )}
-                /tháng
-              </span>
-            </div>
-
-            {aiFund.sources.length === 0 ? (
-              <div className="py-12 text-center text-[13px] text-slate-400">
-                Chưa có nguồn mua nào.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {aiFund.sources.map((src) => (
-                  <div
-                    key={src.id}
-                    className="p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h4 className="font-bold text-[14px] text-slate-900 dark:text-white">{src.name}</h4>
-                        <p className="text-xs text-slate-500 mt-0.5">{src.owner || "—"}</p>
-                      </div>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                          src.status === "Tạm dừng"
-                            ? "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                            : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                        }`}
-                      >
-                        {src.status}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[13px] font-semibold pt-1 tabular-nums">
-                      <span className="text-teal-700 dark:text-teal-400">{formatVnd(src.monthly_cost)}/tháng</span>
-                      <span className="text-slate-600 dark:text-slate-300">{src.slots} slot</span>
-                    </div>
-                    {src.renewal_date && (
-                      <p className="text-xs text-slate-500">Gia hạn: {src.renewal_date}</p>
-                    )}
-                    {src.note && <p className="text-xs text-slate-400">{src.note}</p>}
-                    <div className="flex justify-end gap-1 pt-1">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          setSourceForm({
-                            id: src.id,
-                            name: src.name,
-                            owner: src.owner,
-                            monthly_cost: String(src.monthly_cost),
-                            slots: String(src.slots),
-                            renewal_date: src.renewal_date || "",
-                            status: src.status,
-                            note: src.note || "",
-                          })
-                        }
-                        className="h-7 px-2.5 text-xs font-semibold"
-                      >
-                        <Edit3 className="w-3.5 h-3.5 mr-1" /> Sửa
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleDeleteSource(src)}
-                        className="h-7 px-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="w-3.5 h-3.5 mr-1" /> Xóa
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#F8FAFC] dark:bg-[#172033] border-b border-slate-200/80 dark:border-slate-700/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        <th className="py-2.5 px-4">Thành viên</th>
+                        {historyMatrix.periodsList.map((p) => (
+                          <th key={p.id} className="py-2.5 px-3 text-center whitespace-nowrap">
+                            T{normalizeMonthCompareKey(p.monthLabel)}
+                          </th>
+                        ))}
+                        <th className="py-2.5 px-4 text-right whitespace-nowrap">Tổng đã đóng</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-[13px]">
+                      {historyMatrix.rows.map((r) => (
+                        <tr key={r.name} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                          <td className="py-2.5 px-4 font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap">
+                            {r.name} ({formatRoleShort(r.role)})
+                          </td>
+                          {r.cells.map((cell) => (
+                            <td key={cell.periodId} className="py-2.5 px-3 text-center whitespace-nowrap tabular-nums">
+                              {cell.status === "PAID" ? (
+                                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                                  {formatVnd(cell.amount)}
+                                </span>
+                              ) : cell.status === "PENDING" ? (
+                                <span className="font-semibold text-amber-600 dark:text-amber-400">
+                                  Chờ duyệt
+                                </span>
+                              ) : cell.status === "UNPAID" || cell.status === "REJECTED" ? (
+                                <span className="text-slate-400 dark:text-slate-500">Chưa đóng</span>
+                              ) : (
+                                <span className="text-slate-300 dark:text-slate-600">—</span>
+                              )}
+                            </td>
+                          ))}
+                          <td className="py-2.5 px-4 text-right font-bold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                            {formatVnd(r.totalPaid)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </div>
-        </div>
-      )}
 
-      {/* SUB-TAB 3: DASHBOARD */}
-      {subTab === "DASHBOARD" && (
-        <AiDashboardPanel
-          periods={aiPeriods}
-          activePeriod={activePeriod}
-          users={listUsers}
-          payments={aiFund.payments}
-          sources={aiFund.sources}
-        />
-      )}
+          {/* Right column: Khung Xem Bill & Duyệt Nhanh (Desktop xl+) */}
+          <aside className="hidden xl:flex flex-col">
+            <AiQuickReviewPanel
+              row={selectedRow}
+              monthLabel={activePeriod?.monthLabel || ""}
+              bankSettings={aiBankSettings}
+              onApprove={handleApprovePayment}
+              onReject={handleRejectPayment}
+              onResetToUnpaid={handleResetPayment}
+            />
+          </aside>
+        </section>
+      </main>
 
-      {/* SUB-TAB 4: SETTINGS & MEMBERS */}
-      {subTab === "SETTINGS" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Bank & VietQR settings */}
-          <form
-            onSubmit={handleSaveBankSettings}
-            className="bg-white dark:bg-slate-900 rounded-[22px] border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 space-y-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
-          >
-            <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">
-              Tài khoản nhận & VietQR
-            </h2>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Mã ngân hàng</label>
-                <Input
-                  value={bankForm.bankCode}
-                  onChange={(e) => updateBankField({ bankCode: e.target.value })}
-                  placeholder="MB"
-                  className="rounded-xl h-9 text-[13px] font-semibold"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Tên ngân hàng</label>
-                <Input
-                  value={bankForm.bankName}
-                  onChange={(e) => updateBankField({ bankName: e.target.value })}
-                  className="rounded-xl h-9 text-[13px]"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Số tài khoản *</label>
-                <Input
-                  value={bankForm.accountNumber}
-                  onChange={(e) => updateBankField({ accountNumber: e.target.value })}
-                  className="rounded-xl h-9 text-[13px] font-semibold tabular-nums"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Chủ tài khoản</label>
-                <Input
-                  value={bankForm.accountName}
-                  onChange={(e) => updateBankField({ accountName: e.target.value })}
-                  placeholder="Tùy chọn"
-                  className="rounded-xl h-9 text-[13px]"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Mức thu mặc định</label>
-                <Input
-                  type="number"
-                  value={bankForm.defaultAmount}
-                  onChange={(e) => updateBankField({ defaultAmount: Number(e.target.value) || 50000 })}
-                  className="rounded-xl h-9 text-[13px] font-semibold tabular-nums"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Link /quy-ai</label>
-                <Input
-                  value={bankForm.portalUrl || ""}
-                  onChange={(e) => updateBankField({ portalUrl: e.target.value })}
-                  placeholder="https://.../quy-ai"
-                  className="rounded-xl h-9 text-[13px]"
-                />
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex items-center gap-4">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={buildVietQrUrl({
-                  bankCode: bankForm.bankCode,
-                  accountNumber: bankForm.accountNumber,
-                  accountName: bankForm.accountName,
-                  amount: bankForm.defaultAmount,
-                  addInfo: buildTransferContent("Nhu", activePeriod?.monthLabel || "12/2026"),
-                })}
-                alt="Preview VietQR"
-                className="w-28 rounded-xl border border-slate-200 bg-white flex-shrink-0"
-              />
-              <div className="text-xs space-y-1 min-w-0">
-                <p className="font-bold text-slate-800 dark:text-white">Mẫu VietQR</p>
-                <p className="font-semibold text-teal-700 dark:text-teal-400 truncate">
-                  {buildTransferContent("Nhu", activePeriod?.monthLabel || "12/2026")}
-                </p>
-                <p className="text-slate-500 font-semibold tabular-nums">{formatVnd(bankForm.defaultAmount)}</p>
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              disabled={isSavingBank}
-              className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-[13px] h-9 px-5"
-            >
-              {isSavingBank && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
-              Lưu cấu hình
-            </Button>
-          </form>
-
-          {/* Users Col E AI Flag manager */}
-          <div className="bg-white dark:bg-slate-900 rounded-[22px] border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 space-y-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">
-                Thành viên đóng Quỹ AI
-              </h2>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setIsAddMemberOpen(true)}
-                className="rounded-xl text-xs font-semibold h-8"
-              >
-                <UserPlus className="w-3.5 h-3.5 mr-1" /> Thêm
-              </Button>
-            </div>
-
-            <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1">
-              {listUsers.map((u) => {
-                const isBusy = togglingUser === u.name;
-                return (
-                  <div
-                    key={u.name}
-                    className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-slate-200/85 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30"
-                  >
-                    <div className="min-w-0 pr-3">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-[14px] text-slate-900 dark:text-white truncate">
-                          {u.name}
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
-                          {formatRoleLabel(u.role)}
-                        </span>
-                      </div>
-                      {u.email && <p className="text-xs text-slate-400 truncate mt-0.5">{u.email}</p>}
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleToggleUserAi(u.name, !u.ai_required, u.ai_package || "Gemini Pro")}
-                      className={`px-3 h-8 rounded-full text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 flex-shrink-0 ${
-                        u.ai_required
-                          ? "bg-teal-50 dark:bg-teal-950/50 border-teal-200 dark:border-teal-700 text-teal-700 dark:text-teal-300"
-                          : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-800"
-                      }`}
-                    >
-                      {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      <span>{u.ai_required ? u.ai_package || "Gemini Pro" : "Không đóng"}</span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Mobile / Tablet Quick Review Drawer Dialog (<xl) */}
+      <Dialog open={mobileReviewOpen} onOpenChange={setMobileReviewOpen}>
+        <DialogContent className="w-[calc(100%-1rem)] max-w-md max-h-[92vh] overflow-y-auto p-0 bg-transparent border-none shadow-none xl:hidden">
+          <DialogHeader className="sr-only">
+            <DialogTitle>Xem bill &amp; duyệt nhanh</DialogTitle>
+          </DialogHeader>
+          <AiQuickReviewPanel
+            row={selectedRow}
+            monthLabel={activePeriod?.monthLabel || ""}
+            bankSettings={aiBankSettings}
+            onApprove={async (p) => {
+              await handleApprovePayment(p);
+              setMobileReviewOpen(false);
+            }}
+            onReject={async (p) => {
+              await handleRejectPayment(p);
+              setMobileReviewOpen(false);
+            }}
+            onResetToUnpaid={async (r) => {
+              await handleResetPayment(r);
+              setMobileReviewOpen(false);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
 
       {/* Modals */}
-      <AiCreatePeriodModal
-        open={isPeriodModalOpen}
-        onOpenChange={setIsPeriodModalOpen}
+      <AiPackageConfigModal
+        open={isPackageModalOpen}
+        onOpenChange={setIsPackageModalOpen}
         users={listUsers}
-        defaultAmount={bankForm.defaultAmount}
-        editingPeriod={editingPeriod}
-        onSave={handleSavePeriod}
+        initialConfig={aiPackageConfig}
+        onSave={handleSavePackageConfig}
       />
 
-      <AiProofReviewModal
-        open={!!reviewRow}
-        onOpenChange={(open) => {
-          if (!open) setReviewRow(null);
+      <AiBankConfigModal
+        open={isBankModalOpen}
+        onOpenChange={setIsBankModalOpen}
+        initialSettings={aiBankSettings}
+        onSave={handleSaveBankSettings}
+      />
+
+      <AiCreatePeriodModal
+        open={isPeriodModalOpen}
+        onOpenChange={(v) => {
+          setIsPeriodModalOpen(v);
+          if (!v) setEditingPeriod(null);
         }}
-        row={reviewRow}
-        monthLabel={activePeriod?.monthLabel || ""}
-        adminName={currentUser?.name || "Admin"}
-        onApprove={handleApprovePayment}
-        onReject={handleRejectPayment}
-        onResetToUnpaid={handleResetPayment}
+        users={listUsers}
+        packageConfig={aiPackageConfig}
+        editingPeriod={editingPeriod}
+        onSave={handleSavePeriod}
+        onOpenPackageConfig={() => setIsPackageModalOpen(true)}
       />
 
       <AiReminderModal
         open={isReminderOpen}
         onOpenChange={setIsReminderOpen}
-        unpaidRows={summary.unpaidRows}
+        unpaidRows={counts.unpaidRows}
         monthLabel={activePeriod?.monthLabel || ""}
         dueDate={activePeriod?.dueDate}
-        bankSettings={bankForm}
+        bankSettings={aiBankSettings}
         onSendReminders={handleSendReminders}
       />
-
-      {/* Add Member Dialog */}
-      <Dialog open={isAddMemberOpen} onOpenChange={setIsAddMemberOpen}>
-        <DialogContent className="w-[calc(100%-1rem)] max-w-md rounded-2xl p-5 bg-white dark:bg-slate-900">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold">Thêm thành viên</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleAddMember} className="space-y-3.5 pt-1">
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Tên hiển thị *</label>
-              <Input
-                value={newMember.name}
-                onChange={(e) => setNewMember((p) => ({ ...p, name: e.target.value }))}
-                placeholder="VD: Như"
-                className="rounded-xl h-9 text-[13px]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Email</label>
-              <Input
-                type="email"
-                value={newMember.email}
-                onChange={(e) => setNewMember((p) => ({ ...p, email: e.target.value }))}
-                placeholder="ten@gmail.com"
-                className="rounded-xl h-9 text-[13px]"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Vai trò</label>
-                <select
-                  value={newMember.role}
-                  onChange={(e) => setNewMember((p) => ({ ...p, role: e.target.value }))}
-                  className="w-full h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[13px] font-semibold"
-                >
-                  <option value="WORKER">Nội dung</option>
-                  <option value="QC">QC</option>
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">Gói AI</label>
-                <Input
-                  value={newMember.ai_package}
-                  onChange={(e) => setNewMember((p) => ({ ...p, ai_package: e.target.value }))}
-                  className="rounded-xl h-9 text-[13px]"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setIsAddMemberOpen(false)} className="rounded-xl text-xs font-semibold h-9">
-                Hủy
-              </Button>
-              <Button type="submit" disabled={isAddingMember} className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold h-9 px-4">
-                {isAddingMember && <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />}
-                Lưu
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };
+
+function formatRoleShort(role?: string): string {
+  const up = String(role || "").toUpperCase();
+  if (up === "ADMIN") return "Admin";
+  if (up === "QC") return "QC";
+  return "ND";
+}

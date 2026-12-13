@@ -127,7 +127,7 @@ const AiReminderForm: React.FC<{
                       noEmail
                         ? "opacity-50 cursor-not-allowed bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
                         : checked
-                        ? "bg-teal-50 dark:bg-teal-950/40 border-teal-300 dark:border-teal-700"
+                        ? "bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-700"
                         : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700"
                     }`}
                   >
@@ -139,7 +139,7 @@ const AiReminderForm: React.FC<{
                         {r.memberEmail || "Chưa có email"}
                       </p>
                     </div>
-                    {checked && !noEmail && <Check className="w-4 h-4 text-teal-600 flex-shrink-0" />}
+                    {checked && !noEmail && <Check className="w-4 h-4 text-[#0284C7] dark:text-sky-400 flex-shrink-0" />}
                   </button>
                 );
               })}

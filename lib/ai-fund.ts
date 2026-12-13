@@ -1,6 +1,7 @@
 import type {
   AiBankSettings,
   AiBillingPeriod,
+  AiPackageConfig,
   AiPaymentRecord,
   AiPaymentStatus,
   User,
@@ -11,7 +12,7 @@ export const DEFAULT_AI_BANK_SETTINGS: AiBankSettings = {
   bankName: "Ngân hàng TMCP Quân đội (MB Bank)",
   accountNumber: "000700820005",
   accountName: "",
-  defaultAmount: 50000,
+  defaultAmount: 0,
   portalUrl: "",
 };
 
@@ -71,7 +72,30 @@ export function buildVietQrUrl(params: {
 
 export function formatVnd(amount: number | string | undefined): string {
   const num = Number(amount) || 0;
-  return num.toLocaleString("vi-VN") + " ₫";
+  return num.toLocaleString("vi-VN") + " đ";
+}
+
+export function computeEqualShare(monthlyCost: number, memberCount: number): number {
+  const cost = Math.max(0, Number(monthlyCost) || 0);
+  if (memberCount <= 0 || cost <= 0) return 0;
+  return Math.round(cost / memberCount);
+}
+
+export function resolvePackageMemberAmounts(pkg: AiPackageConfig | null | undefined): Record<string, number> {
+  if (!pkg || !Array.isArray(pkg.members) || pkg.members.length === 0) return {};
+  const result: Record<string, number> = {};
+  const equalAmt = computeEqualShare(pkg.monthlyCost, pkg.members.length);
+  pkg.members.forEach((name) => {
+    const clean = String(name || "").trim();
+    if (!clean) return;
+    if (pkg.splitMode === "CUSTOM") {
+      const customVal = pkg.customAmounts?.[clean] ?? pkg.customAmounts?.[clean.toLowerCase()];
+      result[clean] = customVal !== undefined ? Math.max(0, Number(customVal) || 0) : equalAmt;
+    } else {
+      result[clean] = equalAmt;
+    }
+  });
+  return result;
 }
 
 export function formatDueDateVi(dateStr?: string): string {
@@ -211,12 +235,28 @@ export function resolvePeriodMemberRows(
       }
     }
 
+    const displayName = userObj?.name || name;
+    const periodMapAmount = (() => {
+      if (!period.memberAmounts) return undefined;
+      if (period.memberAmounts[displayName] !== undefined) return Number(period.memberAmounts[displayName]);
+      if (period.memberAmounts[name] !== undefined) return Number(period.memberAmounts[name]);
+      const matchedKey = Object.keys(period.memberAmounts).find((k) => norm(k) === key);
+      return matchedKey ? Number(period.memberAmounts[matchedKey]) : undefined;
+    })();
+
+    const resolvedAmount =
+      payment && Number(payment.amount) > 0
+        ? Number(payment.amount)
+        : periodMapAmount !== undefined
+        ? periodMapAmount
+        : Number(period.defaultAmount) || 0;
+
     return {
-      memberName: userObj?.name || name,
+      memberName: displayName,
       memberEmail: payment?.member_email || userObj?.email || "",
       role: userObj?.role || "WORKER",
       packageName: payment?.package_name || userObj?.ai_package || period.defaultPackage || "Gemini Pro",
-      amount: payment?.amount || period.defaultAmount || 50000,
+      amount: resolvedAmount,
       status,
       payment,
     };

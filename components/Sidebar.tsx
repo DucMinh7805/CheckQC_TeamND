@@ -13,6 +13,7 @@
  */
 
 import React from "react";
+import Link from "next/link";
 import { useApp } from "@/context/AppContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,7 +38,6 @@ import {
   PlusCircle,
   Palette,
   Wallet,
-  ExternalLink,
 } from "lucide-react";
 import { exportTasksToCSV } from "@/lib/helpers";
 import { AdvancedFilterType, ThemeAccent } from "@/types";
@@ -373,21 +373,18 @@ export const Sidebar: React.FC<{ inDrawer?: boolean; onCloseDrawer?: () => void 
             <span>Xuất Báo Cáo Excel (CSV)</span>
           </Button>
 
-          {/* Nút Mở Trang Quỹ AI (Tab riêng /quy-ai) */}
-          <a
+          {/* Nút Chuyển Trang Quỹ AI (Cùng tab /quy-ai) */}
+          <Link
             href="/quy-ai"
-            target="_blank"
-            rel="noopener noreferrer"
             onClick={() => {
               if (onCloseDrawer) onCloseDrawer();
             }}
-            aria-label="Mở trang Quản lý & Đóng Quỹ AI trong tab mới"
-            className="w-full py-2 h-8.5 text-xs font-black border border-teal-300 dark:border-teal-700 text-teal-800 dark:text-teal-300 bg-teal-50/70 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-900/50 rounded-xl flex items-center justify-center gap-1.5 transition shadow-xs hover:shadow-sm hover:-translate-y-0.5 active:translate-y-0"
+            aria-label="Mở trang Quỹ AI Hàng Tháng"
+            className="w-full py-2 h-8.5 text-xs font-black border border-sky-300 dark:border-sky-700 text-sky-800 dark:text-sky-300 bg-sky-50/70 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 rounded-xl flex items-center justify-center gap-1.5 transition shadow-xs hover:shadow-sm hover:-translate-y-0.5 active:translate-y-0"
           >
-            <Wallet className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+            <Wallet className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
             <span>Quỹ AI Hàng Tháng</span>
-            <ExternalLink className="w-3 h-3 opacity-70" />
-          </a>
+          </Link>
 
           {/* Nút Làm Mới Dữ Liệu */}
           <Button

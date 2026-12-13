@@ -279,13 +279,30 @@ export interface AiFundData {
   sources: AiSourceItem[];
 }
 
+export type AiSplitMode = 'EQUAL' | 'CUSTOM';
+
+export interface AiPackageConfig {
+  id: string;
+  packageName: string;
+  monthlyCost: number;
+  owner: string;
+  renewalDay: string;
+  splitMode: AiSplitMode;
+  members: string[];
+  customAmounts: Record<string, number>;
+  isActive: boolean;
+}
+
 export interface AiBillingPeriod {
   id: string;
   monthLabel: string; // VD: "12/2026" do Leader nhập
   defaultAmount: number;
   defaultPackage: string;
+  packageCost?: number;
+  splitMode?: AiSplitMode;
   dueDate?: string; // YYYY-MM-DD
   members?: string[]; // Danh sách tên thành viên cần đóng đợt này
+  memberAmounts?: Record<string, number>; // Số tiền chốt riêng từng thành viên
   status: 'OPEN' | 'CLOSED';
   createdAt: string;
   createdBy?: string;
@@ -315,6 +332,7 @@ export interface AppConfigMap {
   qc_salary_rate_error?: number;
   ai_periods?: AiBillingPeriod[];
   ai_bank_settings?: Partial<AiBankSettings>;
+  ai_package_config?: AiPackageConfig;
   [key: string]: unknown;
 }
 

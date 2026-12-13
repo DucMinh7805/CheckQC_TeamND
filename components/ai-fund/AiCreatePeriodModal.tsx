@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -9,17 +9,23 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CalendarPlus, Check, Loader2, Users } from "lucide-react";
-import { AiBillingPeriod, User } from "@/types";
-import { buildTransferContent, formatVnd } from "@/lib/ai-fund";
+import { CalendarPlus, Check, Loader2, SlidersHorizontal, Users } from "lucide-react";
+import { AiBillingPeriod, AiPackageConfig, User } from "@/types";
+import {
+  buildTransferContent,
+  computeEqualShare,
+  formatVnd,
+  resolvePackageMemberAmounts,
+} from "@/lib/ai-fund";
 
 interface AiCreatePeriodModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   users: User[];
-  defaultAmount: number;
+  packageConfig: AiPackageConfig | null;
   editingPeriod?: AiBillingPeriod | null;
   onSave: (period: AiBillingPeriod) => Promise<void>;
+  onOpenPackageConfig: () => void;
 }
 
 const getDefaultDates = () => {
@@ -36,42 +42,96 @@ const getDefaultDates = () => {
 
 const AiCreatePeriodForm: React.FC<{
   users: User[];
-  defaultAmount: number;
+  packageConfig: AiPackageConfig;
   editingPeriod?: AiBillingPeriod | null;
   onClose: () => void;
   onSave: (period: AiBillingPeriod) => Promise<void>;
-}> = ({ users, defaultAmount, editingPeriod, onClose, onSave }) => {
+}> = ({ users, packageConfig, editingPeriod, onClose, onSave }) => {
   const defaults = getDefaultDates();
   const [monthLabel, setMonthLabel] = useState<string>(
     editingPeriod?.monthLabel || defaults.monthLabel
-  );
-  const [defaultPackage, setDefaultPackage] = useState<string>(
-    editingPeriod?.defaultPackage || "Gemini Pro"
-  );
-  const [amount, setAmount] = useState<string>(
-    String(editingPeriod?.defaultAmount || defaultAmount || 50000)
   );
   const [dueDate, setDueDate] = useState<string>(
     editingPeriod?.dueDate || (editingPeriod ? "" : defaults.dueDate)
   );
   const [note, setNote] = useState<string>(editingPeriod?.note || "");
-  const [selectedMembers, setSelectedMembers] = useState<string[]>(() =>
-    editingPeriod && Array.isArray(editingPeriod.members) && editingPeriod.members.length > 0
-      ? editingPeriod.members
-      : users.filter((u) => u.ai_required).map((u) => u.name)
+
+  const pkgBaseAmounts = useMemo(
+    () => resolvePackageMemberAmounts(packageConfig),
+    [packageConfig]
   );
+
+  const [selectedMembers, setSelectedMembers] = useState<string[]>(() => {
+    if (editingPeriod?.members && editingPeriod.members.length > 0) {
+      return editingPeriod.members;
+    }
+    if (packageConfig.members.length > 0) {
+      return packageConfig.members;
+    }
+    return users.filter((u) => u.ai_required).map((u) => u.name);
+  });
+
+  const [memberAmounts, setMemberAmounts] = useState<Record<string, number>>(() => {
+    if (editingPeriod?.memberAmounts && Object.keys(editingPeriod.memberAmounts).length > 0) {
+      return editingPeriod.memberAmounts;
+    }
+    return pkgBaseAmounts;
+  });
+
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [errMsg, setErrMsg] = useState<string>("");
 
   const toggleMember = (name: string) => {
-    setSelectedMembers((prev) =>
-      prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name]
-    );
+    setSelectedMembers((prev) => {
+      const exists = prev.includes(name);
+      const next = exists ? prev.filter((n) => n !== name) : [...prev, name];
+      if (!exists && memberAmounts[name] === undefined) {
+        const fallback =
+          pkgBaseAmounts[name] ??
+          computeEqualShare(packageConfig.monthlyCost, next.length);
+        setMemberAmounts((cur) => ({ ...cur, [name]: fallback }));
+      }
+      return next;
+    });
   };
 
-  const selectAiRequiredOnly = () => {
-    setSelectedMembers(users.filter((u) => u.ai_required).map((u) => u.name));
+  const applyPackageDefaults = () => {
+    setSelectedMembers(packageConfig.members);
+    setMemberAmounts(pkgBaseAmounts);
   };
+
+  const equalShareForSelected = computeEqualShare(
+    packageConfig.monthlyCost,
+    selectedMembers.length
+  );
+
+  const effectiveAmountsMap = useMemo(() => {
+    const out: Record<string, number> = {};
+    selectedMembers.forEach((m) => {
+      if (packageConfig.splitMode === "EQUAL") {
+        out[m] =
+          editingPeriod?.memberAmounts?.[m] !== undefined &&
+          editingPeriod?.splitMode === "CUSTOM"
+            ? Number(editingPeriod.memberAmounts[m]) || 0
+            : equalShareForSelected;
+      } else {
+        out[m] = Math.max(
+          0,
+          Number(memberAmounts[m] ?? pkgBaseAmounts[m] ?? equalShareForSelected) || 0
+        );
+      }
+    });
+    return out;
+  }, [
+    selectedMembers,
+    packageConfig.splitMode,
+    equalShareForSelected,
+    memberAmounts,
+    pkgBaseAmounts,
+    editingPeriod,
+  ]);
+
+  const totalPlanned = Object.values(effectiveAmountsMap).reduce((s, v) => s + v, 0);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,13 +148,18 @@ const AiCreatePeriodForm: React.FC<{
     setIsSaving(true);
     setErrMsg("");
     try {
+      const avgAmount =
+        selectedMembers.length > 0 ? Math.round(totalPlanned / selectedMembers.length) : 0;
       const period: AiBillingPeriod = {
         id: editingPeriod?.id || `PERIOD_${Date.now()}`,
         monthLabel: cleanMonth,
-        defaultPackage: defaultPackage.trim() || "Gemini Pro",
-        defaultAmount: Number(amount) || 50000,
+        defaultPackage: packageConfig.packageName || "Gemini Pro",
+        defaultAmount: avgAmount,
+        packageCost: packageConfig.monthlyCost,
+        splitMode: packageConfig.splitMode,
         dueDate: dueDate || undefined,
         members: selectedMembers,
+        memberAmounts: effectiveAmountsMap,
         status: editingPeriod?.status || "OPEN",
         createdAt: editingPeriod?.createdAt || new Date().toISOString(),
         note: note.trim(),
@@ -114,60 +179,53 @@ const AiCreatePeriodForm: React.FC<{
   );
 
   return (
-    <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
-      {errMsg && (
-        <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold">
-          {errMsg}
-        </div>
-      )}
+    <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+        {errMsg && (
+          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold">
+            {errMsg}
+          </div>
+        )}
+
+        {/* Package inheritance summary */}
+        <div className="p-3.5 rounded-2xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/80 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div>
+            <span className="font-bold text-slate-900 dark:text-white">
+              Kế thừa từ Gói {packageConfig.packageName}
+            </span>
+            <span className="text-slate-500 dark:text-slate-400 block mt-0.5">
+              Giá gói: {formatVnd(packageConfig.monthlyCost)} — Cách tính:{" "}
+              {packageConfig.splitMode === "EQUAL" ? "Chia đều tự động" : "Admin tự đặt từng người"}
+            </span>
+          </div>
+        <span className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-[#0369A1] dark:text-sky-300 font-semibold tabular-nums">
+          Tổng đợt: {formatVnd(totalPlanned)}
+        </span>
+      </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div className="space-y-1">
-          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <label htmlFor="period-month" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
             Tháng / Đợt thu *
           </label>
           <Input
+            id="period-month"
             value={monthLabel}
             onChange={(e) => setMonthLabel(e.target.value)}
             placeholder="VD: 12/2026"
             className="rounded-xl h-9 text-[13px] font-semibold"
           />
-          <p className="text-xs text-slate-500">
-            CK: <span className="font-semibold text-teal-700 dark:text-teal-400">{previewTransfer}</span>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Mẫu CK: <span className="font-semibold text-[#0284C7] dark:text-sky-400">{previewTransfer}</span>
           </p>
         </div>
 
         <div className="space-y-1">
-          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-            Gói AI
-          </label>
-          <Input
-            value={defaultPackage}
-            onChange={(e) => setDefaultPackage(e.target.value)}
-            placeholder="Gemini Pro"
-            className="rounded-xl h-9 text-[13px] font-semibold"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-            Số tiền / người ({formatVnd(amount)})
-          </label>
-          <Input
-            type="number"
-            min={0}
-            step={1000}
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="rounded-xl h-9 text-[13px] font-semibold tabular-nums"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <label htmlFor="period-due" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
             Hạn đóng
           </label>
           <Input
+            id="period-due"
             type="date"
             value={dueDate}
             onChange={(e) => setDueDate(e.target.value)}
@@ -177,68 +235,113 @@ const AiCreatePeriodForm: React.FC<{
       </div>
 
       <div className="space-y-1">
-        <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-          Ghi chú (tùy chọn)
+        <label htmlFor="period-note" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+          Ghi chú đợt thu (tùy chọn)
         </label>
         <Input
+          id="period-note"
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="Ghi chú đợt thu..."
+          placeholder="Ghi chú thêm nếu cần..."
           className="rounded-xl h-9 text-[13px]"
         />
       </div>
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-            <Users className="w-3.5 h-3.5 text-teal-600" />
-            <span>Thành viên đóng ({selectedMembers.length}/{users.length})</span>
-          </label>
+          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+            <Users className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" />
+            <span>Thành viên đóng đợt này ({selectedMembers.length}/{users.length})</span>
+          </span>
           <div className="flex items-center gap-1.5">
-            <Button type="button" variant="outline" size="sm" onClick={selectAiRequiredOnly} className="h-7 text-xs rounded-lg font-semibold">
-              Theo Quỹ AI
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={applyPackageDefaults}
+              className="h-7 text-xs rounded-lg font-semibold"
+            >
+              Theo Gói AI
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => setSelectedMembers(users.map((u) => u.name))} className="h-7 text-xs rounded-lg font-semibold">
-              Tất cả
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedMembers([])} className="h-7 text-xs rounded-lg font-semibold">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setSelectedMembers([])}
+              className="h-7 text-xs rounded-lg font-semibold"
+            >
               Bỏ chọn
             </Button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto p-2.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-52 overflow-y-auto p-2.5 rounded-2xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/80 dark:border-slate-700">
           {users.map((u) => {
             const checked = selectedMembers.includes(u.name);
+            const amt = effectiveAmountsMap[u.name] ?? equalShareForSelected;
             return (
-              <button
+              <div
                 key={u.name}
-                type="button"
-                onClick={() => toggleMember(u.name)}
-                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-xs transition cursor-pointer ${
+                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition ${
                   checked
-                    ? "bg-teal-50 dark:bg-teal-950/50 border-teal-300 dark:border-teal-700 text-teal-900 dark:text-teal-200 font-semibold"
-                    : "bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                    ? "bg-[#EFF6FF] dark:bg-sky-950/40 border-[#0284C7]/40 dark:border-sky-700 text-slate-900 dark:text-slate-100"
+                    : "bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-700 text-slate-500 opacity-70"
                 }`}
               >
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{u.name}</p>
-                  <p className="text-[11px] opacity-70 truncate">
-                    {u.role}{u.ai_required ? " · Quỹ AI" : ""}
-                  </p>
-                </div>
-                {checked && <Check className="w-3.5 h-3.5 text-teal-600 flex-shrink-0" />}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => toggleMember(u.name)}
+                  className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+                >
+                  <span
+                    className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${
+                      checked
+                        ? "bg-[#0284C7] border-[#0284C7] text-white"
+                        : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800"
+                    }`}
+                  >
+                    {checked && <Check className="w-3 h-3 stroke-[3]" />}
+                  </span>
+                  <span className="truncate font-semibold">{u.name}</span>
+                </button>
+
+                {checked &&
+                  (packageConfig.splitMode === "CUSTOM" ? (
+                    <Input
+                      type="number"
+                      min={0}
+                      step={1000}
+                      value={amt}
+                      onChange={(e) =>
+                        setMemberAmounts((prev) => ({
+                          ...prev,
+                          [u.name]: Math.max(0, Number(e.target.value) || 0),
+                        }))
+                      }
+                      className="w-24 h-7 text-right text-xs font-semibold tabular-nums rounded-lg bg-white dark:bg-slate-900"
+                    />
+                  ) : (
+                    <span className="font-bold text-[#0369A1] dark:text-sky-300 tabular-nums whitespace-nowrap">
+                      {formatVnd(amt)}
+                    </span>
+                  ))}
+              </div>
             );
           })}
         </div>
       </div>
 
-      <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+      </div>
+
+      <div className="shrink-0 flex justify-end gap-2 px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-[#111827]">
         <Button type="button" variant="outline" onClick={onClose} className="rounded-xl font-semibold text-xs h-9">
           Hủy
         </Button>
-        <Button type="submit" disabled={isSaving} className="rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-[13px] h-9 px-5">
+        <Button
+          type="submit"
+          disabled={isSaving}
+          className="rounded-xl bg-[#0284C7] hover:bg-[#0369A1] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB] text-white font-semibold text-[13px] h-9 px-5"
+        >
           {isSaving && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
           {editingPeriod ? "Lưu thay đổi" : "Tạo đợt thu"}
         </Button>
@@ -251,32 +354,68 @@ export const AiCreatePeriodModal: React.FC<AiCreatePeriodModalProps> = ({
   open,
   onOpenChange,
   users,
-  defaultAmount,
+  packageConfig,
   editingPeriod,
   onSave,
+  onOpenPackageConfig,
 }) => {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100%-1rem)] max-w-2xl max-h-[90vh] flex flex-col p-0 overflow-hidden bg-white dark:bg-slate-900 rounded-2xl">
-        <DialogHeader className="px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+      <DialogContent className="w-[calc(100%-1rem)] max-w-2xl max-h-[90vh] !flex flex-col gap-0 p-0 overflow-hidden bg-white dark:bg-[#111827] rounded-3xl border border-slate-200 dark:border-[#1E293B]">
+        <DialogHeader className="shrink-0 px-5 py-4 border-b border-slate-100 dark:border-slate-800">
           <DialogTitle className="flex items-center gap-2.5 text-base font-bold text-slate-900 dark:text-white">
-            <span className="p-1.5 rounded-lg bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300">
+            <span className="p-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-400">
               <CalendarPlus className="w-4 h-4" />
             </span>
             <span>{editingPeriod ? `Sửa đợt ${editingPeriod.monthLabel}` : "Tạo đợt thu mới"}</span>
           </DialogTitle>
         </DialogHeader>
 
-        {open && (
-          <AiCreatePeriodForm
-            key={editingPeriod?.id || "new"}
-            users={users}
-            defaultAmount={defaultAmount}
-            editingPeriod={editingPeriod}
-            onClose={() => onOpenChange(false)}
-            onSave={onSave}
-          />
-        )}
+        {open &&
+          (!packageConfig ? (
+            <div className="p-6 text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-400 flex items-center justify-center mx-auto">
+                <SlidersHorizontal className="w-6 h-6" />
+              </div>
+              <div className="space-y-1 max-w-md mx-auto">
+                <p className="text-[15px] font-bold text-slate-900 dark:text-white">
+                  Chưa cấu hình Gói AI &amp; Nguồn mua
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Vui lòng thiết lập giá mua gói, cách chia tiền và chọn thành viên tham gia trước để hệ thống tự tính số tiền cho đợt thu mới.
+                </p>
+              </div>
+              <div className="flex justify-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onOpenChange(false)}
+                  className="rounded-xl text-xs font-semibold h-9"
+                >
+                  Đóng
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onOpenPackageConfig();
+                  }}
+                  className="rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold h-9 px-4"
+                >
+                  Cấu hình Gói AI ngay
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <AiCreatePeriodForm
+              key={`${editingPeriod?.id || "new"}-${packageConfig.monthlyCost}-${packageConfig.splitMode}`}
+              users={users}
+              packageConfig={packageConfig}
+              editingPeriod={editingPeriod}
+              onClose={() => onOpenChange(false)}
+              onSave={onSave}
+            />
+          ))}
       </DialogContent>
     </Dialog>
   );

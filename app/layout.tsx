@@ -16,7 +16,8 @@ export const metadata: Metadata = {
   description: "Hệ thống kiểm tra và rà soát nội dung dành cho Team Nội Dung, QC và Admin",
   manifest: "/manifest.json",
   icons: {
-    icon: "/Logo Marvel Team.png",
+    icon: "/icon.png",
+    shortcut: "/icon.png",
     apple: "/Logo Marvel Team.png",
   },
   appleWebApp: {
