@@ -8,6 +8,7 @@ const GOOGLE_SCRIPT_URL =
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+export const maxDuration = 60;
 
 // Proxy GET request tới Google Apps Script theo thời gian thực (Zero Cache)
 export async function GET(req: NextRequest) {
@@ -65,14 +66,25 @@ export async function POST(req: NextRequest) {
     });
     clearTimeout(timeoutId);
 
-    if (!res.ok) {
+    const rawText = await res.text();
+    let data: Record<string, unknown> = {};
+    try {
+      data = JSON.parse(rawText);
+    } catch {
       return NextResponse.json(
-        { status: "error", message: `Google API error: ${res.statusText}` },
-        { status: res.status }
+        {
+          status: "error",
+          message: `Máy chủ Google trả về phản hồi không hợp lệ (HTTP ${res.status}). Vui lòng thử lại sau.`,
+        },
+        { status: res.ok ? 502 : res.status }
       );
     }
-
-    const data = await res.json();
+    if (!res.ok || data.status === "error") {
+      return NextResponse.json(
+        { status: "error", message: String(data.message || `Google API error: ${res.statusText}`) },
+        { status: res.ok ? 400 : res.status }
+      );
+    }
     const isAiAction = String(body?.action || "").startsWith("AI_");
     
     // Nếu có subscriptions trả về từ Apps Script (Web Push) cho luồng QC Task

@@ -7,14 +7,18 @@ import {
   AI_DRIVE_FOLDER_URL,
   ResolvedMemberPaymentRow,
   buildTransferContent,
+  buildVietQrUrl,
+  compressImageToBase64,
   computeEqualShare,
   formatTransferMonth,
   formatVnd,
   normalizeMonthCompareKey,
+  resolvePackageMemberAmounts,
   resolvePeriodMemberRows,
 } from "@/lib/ai-fund";
 import { AiBankSettings, AiBillingPeriod, AiPackageConfig } from "@/types";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -22,24 +26,34 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  AlertTriangle,
   BellRing,
+  CalendarClock,
   Check,
   CheckCircle2,
   ChevronRight,
   Copy,
+  Download,
   Edit3,
+  Eye,
   FolderOpen,
+  ImagePlus,
+  Loader2,
   Lock,
   QrCode,
+  RefreshCw,
   SlidersHorizontal,
   Trash2,
   Unlock,
+  UploadCloud,
+  Wallet,
 } from "lucide-react";
 import {
   AiAvatar,
   AiFundHeader,
   AiRoleBadge,
   AiStatusBadge,
+  downloadVietQrImage,
 } from "./AiFundShared";
 import { AiPackageConfigModal } from "./AiPackageConfigModal";
 import { AiBankConfigModal } from "./AiBankConfigModal";
@@ -73,7 +87,16 @@ export const AiAdminView: React.FC = () => {
   const [isPeriodModalOpen, setIsPeriodModalOpen] = useState<boolean>(false);
   const [editingPeriod, setEditingPeriod] = useState<AiBillingPeriod | null>(null);
   const [isReminderOpen, setIsReminderOpen] = useState<boolean>(false);
+  const [isQrModalOpen, setIsQrModalOpen] = useState<boolean>(false);
+  const [qrMemberName, setQrMemberName] = useState<string>("");
+  const [adminProofPreview, setAdminProofPreview] = useState<string>("");
+  const [adminProofBase64, setAdminProofBase64] = useState<string>("");
+  const [adminProofMime, setAdminProofMime] = useState<string>("image/jpeg");
+  const [adminProofNote, setAdminProofNote] = useState<string>("");
+  const [isSubmittingAdminProof, setIsSubmittingAdminProof] = useState<boolean>(false);
+  const [isSyncingPeriod, setIsSyncingPeriod] = useState<boolean>(false);
   const [copiedStk, setCopiedStk] = useState<boolean>(false);
+  const [copiedQrField, setCopiedQrField] = useState<string>("");
 
   const [toastMsg, setToastMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const notify = (type: "ok" | "err", text: string) => {
@@ -133,17 +156,61 @@ export const AiAdminView: React.FC = () => {
 
   const summary = useMemo(() => {
     const targetFromPeriod = memberRows.reduce((s, r) => s + r.amount, 0);
-    const target =
+    const packageCost =
       activePeriod?.packageCost && activePeriod.packageCost > 0
         ? activePeriod.packageCost
-        : targetFromPeriod || aiPackageConfig?.monthlyCost || 0;
+        : aiPackageConfig?.monthlyCost || 0;
+    const target = targetFromPeriod > 0 ? targetFromPeriod : packageCost;
     const collected = memberRows
       .filter((r) => r.status === "PAID")
       .reduce((s, r) => s + r.amount, 0);
     const missing = Math.max(0, target - collected);
     const percent = target > 0 ? Math.min(100, Math.round((collected / target) * 100)) : 0;
-    return { target, collected, missing, percent };
+    return { target, packageCost, collected, missing, percent };
   }, [memberRows, activePeriod, aiPackageConfig]);
+
+  const myAdminRow = useMemo(() => {
+    if (!currentUser) return null;
+    const myName = currentUser.name.trim().toLowerCase();
+    return memberRows.find((r) => r.memberName.trim().toLowerCase() === myName) || null;
+  }, [memberRows, currentUser]);
+
+  const isActivePeriodOutOfSync = useMemo(() => {
+    if (!activePeriod || activePeriod.status === "CLOSED" || !aiPackageConfig) return false;
+    const expectedAmounts = resolvePackageMemberAmounts(aiPackageConfig);
+    const currentPkgCost = Number(activePeriod.packageCost || 0);
+    if (currentPkgCost !== Number(aiPackageConfig.monthlyCost || 0)) return true;
+    if ((activePeriod.splitMode || "EQUAL") !== aiPackageConfig.splitMode) return true;
+    if ((activePeriod.defaultPackage || "") !== aiPackageConfig.packageName) return true;
+
+    const pMembers = (activePeriod.members || []).map((m) => m.trim().toLowerCase()).sort();
+    const cMembers = (aiPackageConfig.members || []).map((m) => m.trim().toLowerCase()).sort();
+    if (pMembers.length !== cMembers.length || pMembers.some((m, idx) => m !== cMembers[idx])) {
+      return true;
+    }
+
+    return Object.entries(expectedAmounts).some(([name, amt]) => {
+      const curr = activePeriod.memberAmounts?.[name] ?? activePeriod.defaultAmount ?? 0;
+      return Number(curr) !== Number(amt);
+    });
+  }, [activePeriod, aiPackageConfig]);
+
+  const buildSyncedPeriodsList = (cfg: AiPackageConfig, periodsList: AiBillingPeriod[]) => {
+    const nextMemberAmounts = resolvePackageMemberAmounts(cfg);
+    const equalAmt = computeEqualShare(cfg.monthlyCost, cfg.members.length);
+    return periodsList.map((period) => {
+      if (period.status === "CLOSED") return period;
+      return {
+        ...period,
+        defaultPackage: cfg.packageName,
+        packageCost: cfg.monthlyCost,
+        splitMode: cfg.splitMode,
+        members: cfg.members,
+        memberAmounts: nextMemberAmounts,
+        defaultAmount: cfg.splitMode === "EQUAL" ? equalAmt : 0,
+      };
+    });
+  };
 
   // Historical matrix across up to 4 recent periods
   const historyMatrix = useMemo(() => {
@@ -225,8 +292,32 @@ export const AiAdminView: React.FC = () => {
           : "Admin tự đặt từng người",
     });
 
+    // Auto-sync OPEN billing periods with updated package pricing, splitMode & members
+    const hasOpenPeriod = aiPeriods.some((p) => p.status !== "CLOSED");
+    if (hasOpenPeriod) {
+      const syncedPeriods = buildSyncedPeriodsList(cfg, aiPeriods);
+      await saveConfigToServer("ai_periods", syncedPeriods);
+    }
+
     await loadData();
-    notify("ok", `Đã lưu cấu hình gói ${cfg.packageName}!`);
+    notify("ok", `Đã lưu cấu hình gói ${cfg.packageName} & đồng bộ đợt thu!`);
+  };
+
+  const handleManualSyncPeriod = async () => {
+    if (!aiPackageConfig || aiPeriods.length === 0) return;
+    setIsSyncingPeriod(true);
+    try {
+      const syncedPeriods = buildSyncedPeriodsList(aiPackageConfig, aiPeriods);
+      const ok = await saveConfigToServer("ai_periods", syncedPeriods);
+      if (ok) {
+        await loadData();
+        notify("ok", `Đã đồng bộ giá gói ${formatVnd(aiPackageConfig.monthlyCost)} vào đợt thu!`);
+      } else {
+        notify("err", "Không thể đồng bộ đợt thu lên máy chủ.");
+      }
+    } finally {
+      setIsSyncingPeriod(false);
+    }
   };
 
   const handleSaveBankSettings = async (settings: AiBankSettings) => {
@@ -372,12 +463,93 @@ export const AiAdminView: React.FC = () => {
     } catch {}
   };
 
+  const copyQrField = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedQrField(key);
+      setTimeout(() => setCopiedQrField(""), 1800);
+    } catch {}
+  };
+
+  const openQrDialogFor = (memberName?: string) => {
+    setQrMemberName(memberName || myAdminRow?.memberName || memberRows[0]?.memberName || "");
+    setAdminProofPreview("");
+    setAdminProofBase64("");
+    setAdminProofNote("");
+    setIsQrModalOpen(true);
+  };
+
+  const handlePickAdminProof = async (file: File | undefined | null) => {
+    if (!file) return;
+    try {
+      const compressed = await compressImageToBase64(file);
+      setAdminProofPreview(compressed.previewUrl);
+      setAdminProofBase64(compressed.base64);
+      setAdminProofMime(compressed.mimeType);
+    } catch (err: unknown) {
+      notify("err", err instanceof Error ? err.message : "Không thể xử lý ảnh.");
+    }
+  };
+
+  const handleSubmitAdminProof = async (targetRow: ResolvedMemberPaymentRow) => {
+    if (!activePeriod || !adminProofBase64) return;
+    setIsSubmittingAdminProof(true);
+    try {
+      const res = await postAppData({
+        action: "AI_SUBMIT_PROOF",
+        payment_id: targetRow.payment?.id || "",
+        month_label: activePeriod.monthLabel,
+        member_name: targetRow.memberName,
+        member_email: targetRow.memberEmail,
+        package_name: targetRow.packageName,
+        amount: targetRow.amount,
+        note: adminProofNote.trim(),
+        mime_type: adminProofMime,
+        base64_data: adminProofBase64,
+        notify_admin: false,
+      });
+      await loadData();
+      setAdminProofPreview("");
+      setAdminProofBase64("");
+      setAdminProofNote("");
+      setSelectedMemberName(targetRow.memberName);
+      setIsQrModalOpen(false);
+      notify("ok", res?.message || `Đã lưu minh chứng của ${targetRow.memberName} lên Drive!`);
+    } catch (err: unknown) {
+      notify("err", err instanceof Error ? err.message : "Không thể tải minh chứng lên Drive.");
+    } finally {
+      setIsSubmittingAdminProof(false);
+    }
+  };
+
   const selectMemberForReview = (name: string, openMobileSheet = false) => {
     setSelectedMemberName(name);
     if (openMobileSheet) setMobileReviewOpen(true);
   };
 
   const sampleTransferNote = `[Tên] - Tien AI ${formatTransferMonth(activePeriod?.monthLabel || "12/2026")}`;
+  const selectedQrRow = useMemo(() => {
+    if (memberRows.length === 0) return null;
+    const match = memberRows.find(
+      (r) => r.memberName.toLowerCase() === qrMemberName.trim().toLowerCase()
+    );
+    return match || memberRows[0];
+  }, [memberRows, qrMemberName]);
+
+  const activeQrContent = useMemo(() => {
+    const mName = selectedQrRow?.memberName || currentUser?.name || "ThanhVien";
+    return buildTransferContent(mName, activePeriod?.monthLabel || "12/2026");
+  }, [selectedQrRow, currentUser, activePeriod]);
+
+  const activeQrUrl = useMemo(() => {
+    return buildVietQrUrl({
+      bankCode: aiBankSettings.bankCode,
+      accountNumber: aiBankSettings.accountNumber,
+      accountName: aiBankSettings.accountName,
+      amount: selectedQrRow?.amount || 0,
+      addInfo: activeQrContent,
+    });
+  }, [aiBankSettings, selectedQrRow, activeQrContent]);
 
   return (
     <div className="min-h-screen bg-[#EEF3F8] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 transition-colors pb-10">
@@ -414,44 +586,153 @@ export const AiAdminView: React.FC = () => {
         </div>
       )}
 
-      <main className="max-w-[1440px] mx-auto px-3 sm:px-6 pt-5 space-y-4">
-        {/* TẦNG 1: 3 THẺ BENTO CÂN ĐỐI ĐỀU NHAU */}
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
-          {/* Card 1: Tiến độ thu Quỹ AI */}
-          <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-[#1E293B] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-5 flex flex-col justify-between gap-3.5">
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold text-slate-600 dark:text-slate-300">
-                  Tiến độ thu Quỹ AI
-                </span>
-                <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-300 text-xs font-bold tabular-nums">
-                  {summary.percent}%
-                </span>
+      <main className="max-w-[1440px] mx-auto px-2.5 sm:px-6 pt-3.5 sm:pt-5 space-y-5">
+        {/* FOCUS THÔNG BÁO & TÁC VỤ CẦN XỬ LÝ NGAY */}
+        {(isActivePeriodOutOfSync || counts.pending > 0 || (myAdminRow && myAdminRow.status !== "PAID" && activePeriod?.status !== "CLOSED")) && (
+          <section className="space-y-2">
+            {isActivePeriodOutOfSync && aiPackageConfig && activePeriod && (
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/80 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center flex-shrink-0">
+                    <AlertTriangle className="w-4 h-4" />
+                  </span>
+                  <div className="text-xs min-w-0">
+                    <p className="font-bold text-amber-900 dark:text-amber-200">
+                      Giá gói AI ({formatVnd(aiPackageConfig.monthlyCost)}) chưa đồng bộ với đợt {activePeriod.monthLabel}
+                    </p>
+                    <p className="text-amber-700 dark:text-amber-300/90 mt-0.5">
+                      Bấm đồng bộ để cập nhật số tiền đóng từng thành viên chưa nộp theo cấu hình mới.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isSyncingPeriod}
+                  onClick={handleManualSyncPeriod}
+                  className="rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold h-8 px-3.5 whitespace-nowrap"
+                >
+                  {isSyncingPeriod ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5 mr-1.5" />}
+                  Đồng bộ tiến độ thu
+                </Button>
               </div>
+            )}
 
-              <div className="flex items-baseline gap-1.5 flex-wrap">
-                <span className="text-[24px] font-extrabold text-[#0C4A6E] dark:text-white tabular-nums tracking-tight">
-                  {formatVnd(summary.collected)}
-                </span>
-                <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                  / {formatVnd(summary.target)} ({counts.paid}/{counts.all} người)
-                </span>
-              </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {counts.pending > 0 && (
+                <div className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-[#111827] border border-amber-300/90 dark:border-amber-700/70 shadow-2xs flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300 flex items-center justify-center flex-shrink-0">
+                      <BellRing className="w-4 h-4" />
+                    </span>
+                    <div className="text-xs min-w-0">
+                      <p className="font-bold text-slate-900 dark:text-white">
+                        Có {counts.pending} minh chứng chờ Admin duyệt
+                      </p>
+                      <p className="text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        Kiểm tra ảnh bill chuyển khoản &amp; gửi biên lai Email
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      const firstPending = memberRows.find((r) => r.status === "PENDING");
+                      if (firstPending) {
+                        const isSmall = typeof window !== "undefined" && window.innerWidth < 1280;
+                        selectMemberForReview(firstPending.memberName, isSmall);
+                        if (!isSmall) {
+                          document.getElementById("admin-review-zone")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }
+                      }
+                    }}
+                    className="rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold h-8 px-3 whitespace-nowrap flex-shrink-0"
+                  >
+                    Duyệt ngay
+                  </Button>
+                </div>
+              )}
 
-              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-[#0284C7] dark:bg-[#3B82F6] transition-all duration-500"
-                  style={{ width: `${summary.percent}%` }}
-                />
-              </div>
+              {myAdminRow && myAdminRow.status !== "PAID" && activePeriod?.status !== "CLOSED" && (
+                <div className="p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-[#F0F9FF] to-white dark:from-[#172554]/55 dark:to-[#111827] border border-[#0284C7]/40 dark:border-[#3B82F6]/50 shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-[#0284C7] text-white flex items-center justify-center flex-shrink-0">
+                      <Wallet className="w-4 h-4" />
+                    </span>
+                    <div className="text-xs min-w-0">
+                      <p className="font-bold text-[#0C4A6E] dark:text-sky-200">
+                        Phần đóng của bạn ({myAdminRow.memberName}): {formatVnd(myAdminRow.amount)}
+                      </p>
+                      <p className="text-slate-600 dark:text-slate-300 mt-0.5">
+                        {myAdminRow.status === "PENDING"
+                          ? "Đã nộp bill lên Drive — chờ xác nhận"
+                          : "Mở VietQR chuyển tiền hoặc nộp ảnh bill lên Drive"}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => openQrDialogFor(myAdminRow.memberName)}
+                    className="rounded-xl bg-[#0284C7] hover:bg-[#0369A1] dark:bg-[#3B82F6] text-white text-xs font-semibold h-8 px-3 whitespace-nowrap flex-shrink-0"
+                  >
+                    <QrCode className="w-3.5 h-3.5 mr-1" />
+                    QR &amp; Nộp bill
+                  </Button>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
 
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-                  Còn thiếu:{" "}
-                  <strong className="text-slate-800 dark:text-slate-100">
-                    {formatVnd(summary.missing)}
-                  </strong>
-                </span>
+        {/* KHU VỰC 1: TỔNG QUAN, GÓI AI & KHÔNG GIAN NHẬN TIỀN */}
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              1. Tổng quan đợt thu — Gói AI &amp; Không gian nhận tiền
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 items-stretch">
+            {/* Card 1: Tiến độ thu Quỹ AI */}
+            <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-[#1E293B] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-3.5 sm:p-5 flex flex-col justify-between gap-3">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-slate-600 dark:text-slate-300">
+                    Tiến độ thu Quỹ AI
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-300 text-xs font-bold tabular-nums">
+                    {summary.percent}%
+                  </span>
+                </div>
+
+                <div className="flex items-baseline gap-1.5 flex-wrap">
+                  <span className="text-[22px] sm:text-[24px] font-extrabold text-[#0C4A6E] dark:text-white tabular-nums tracking-tight">
+                    {formatVnd(summary.collected)}
+                  </span>
+                  <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    / {formatVnd(summary.target)} ({counts.paid}/{counts.all} người)
+                  </span>
+                </div>
+
+                <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#0284C7] dark:bg-[#3B82F6] transition-all duration-500"
+                    style={{ width: `${summary.percent}%` }}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                    Còn thiếu:{" "}
+                    <strong className="text-slate-800 dark:text-slate-100">
+                      {formatVnd(summary.missing)}
+                    </strong>
+                    {summary.packageCost > 0 && summary.packageCost !== summary.target && (
+                      <span className="text-slate-400"> (Giá gói: {formatVnd(summary.packageCost)})</span>
+                    )}
+                  </span>
                 {activePeriod && (
                   <div className="flex items-center gap-1">
                     <button
@@ -582,36 +863,37 @@ export const AiAdminView: React.FC = () => {
             )}
           </div>
 
-          {/* Card 3: Tài khoản nhận tiền */}
-          <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-[#1E293B] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-5 flex flex-col justify-between gap-3">
+          {/* Card 3: Không gian Tài khoản nhận tiền & QR */}
+          <div className="bg-gradient-to-br from-[#F0F9FF] via-white to-[#F8FAFC] dark:from-[#172554]/45 dark:via-[#111827] dark:to-[#172033] rounded-2xl border-2 border-[#BAE6FD] dark:border-[#1D4ED8]/50 shadow-[0_2px_10px_rgba(2,132,199,0.08)] p-3.5 sm:p-5 flex flex-col justify-between gap-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-[14px] text-[#0C4A6E] dark:text-slate-100">
-                Tài khoản nhận tiền
+              <span className="font-bold text-[14px] text-[#0C4A6E] dark:text-sky-200 flex items-center gap-1.5">
+                <QrCode className="w-4 h-4 text-[#0284C7] dark:text-sky-400" />
+                Nơi nhận tiền &amp; VietQR
               </span>
-              <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-300 text-xs font-bold whitespace-nowrap">
+              <span className="px-2.5 py-0.5 rounded-lg bg-[#0284C7] text-white text-xs font-bold whitespace-nowrap">
                 {aiBankSettings.bankCode || "MB"} Bank
               </span>
             </div>
 
-            <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/70 dark:border-slate-700/70 space-y-2.5 flex-1 flex flex-col justify-center">
+            <div className="p-3 rounded-xl bg-white/95 dark:bg-[#0F172A]/85 border border-sky-200/80 dark:border-slate-700/80 space-y-2 flex-1 flex flex-col justify-center">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-slate-500 dark:text-slate-400">STK</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">Số tài khoản</span>
                 <button
                   type="button"
                   onClick={copyStk}
-                  className="inline-flex items-center gap-1.5 font-bold text-[14px] text-slate-900 dark:text-white tabular-nums hover:text-[#0284C7] transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 font-extrabold text-[15px] text-[#0C4A6E] dark:text-white tabular-nums hover:text-[#0284C7] transition cursor-pointer"
                   title="Sao chép số tài khoản"
                 >
                   <span>{aiBankSettings.accountNumber}</span>
                   {copiedStk ? (
                     <Check className="w-3.5 h-3.5 text-emerald-600" />
                   ) : (
-                    <Copy className="w-3.5 h-3.5 text-slate-400" />
+                    <Copy className="w-3.5 h-3.5 text-[#0284C7]" />
                   )}
                 </button>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-slate-500 dark:text-slate-400">Nội dung</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">Nội dung CK</span>
                 <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
                   {sampleTransferNote}
                 </span>
@@ -626,31 +908,46 @@ export const AiAdminView: React.FC = () => {
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+              <Button
+                type="button"
+                onClick={() => openQrDialogFor()}
+                className="rounded-xl h-9 px-2 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] dark:bg-[#3B82F6] text-white whitespace-nowrap"
+              >
+                <Eye className="w-3.5 h-3.5 mr-1" />
+                Mở QR
+              </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setIsBankModalOpen(true)}
-                className="rounded-xl h-9 text-xs font-semibold border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 whitespace-nowrap"
+                className="rounded-xl h-9 px-2 text-xs font-semibold border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 whitespace-nowrap"
               >
-                <QrCode className="w-3.5 h-3.5 mr-1.5 text-[#0284C7] dark:text-sky-400" />
+                <Edit3 className="w-3.5 h-3.5 mr-1 text-[#0284C7] dark:text-sky-400" />
                 Sửa QR
               </Button>
               <a
                 href={AI_DRIVE_FOLDER_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center rounded-xl h-9 px-3 text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 transition whitespace-nowrap"
+                className="inline-flex items-center justify-center rounded-xl h-9 px-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 transition whitespace-nowrap"
               >
-                <FolderOpen className="w-3.5 h-3.5 mr-1.5 text-amber-600 dark:text-amber-400" />
-                Thư mục bill
+                <FolderOpen className="w-3.5 h-3.5 mr-1 text-amber-600 dark:text-amber-400" />
+                Drive
               </a>
             </div>
           </div>
+          </div>
         </section>
 
-        {/* TẦNG 2: TRÁI (DANH SÁCH + LỊCH SỬ) | PHẢI (KHUNG XEM BILL & DUYỆT NHANH) */}
-        <section className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-4 items-stretch">
+        {/* KHU VỰC 2: THU TIỀN & KHUNG DUYỆT MINH CHỨNG */}
+        <section id="admin-review-zone" className="space-y-2.5">
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              2. Theo dõi thu tiền từng thành viên &amp; Duyệt minh chứng
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-4 items-stretch">
           {/* Left column: Current period list + History matrix */}
           <div className="flex flex-col gap-4 min-w-0">
             {/* Danh sách đóng tiền đợt hiện tại */}
@@ -848,8 +1145,9 @@ export const AiAdminView: React.FC = () => {
             {/* Lịch sử đóng tiền theo tháng */}
             {historyMatrix.periodsList.length > 0 && (
               <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-[#1E293B] shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden flex-1">
-                <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <h2 className="text-[15px] font-bold text-[#0C4A6E] dark:text-slate-100">
+                <div className="px-3.5 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <h2 className="text-[15px] font-bold text-[#0C4A6E] dark:text-slate-100 flex items-center gap-2">
+                    <CalendarClock className="w-4 h-4 text-[#0284C7] dark:text-sky-400" />
                     Lịch sử đóng tiền theo tháng
                   </h2>
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -857,7 +1155,8 @@ export const AiAdminView: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="overflow-x-auto">
+                {/* Desktop table */}
+                <div className="hidden sm:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="bg-[#F8FAFC] dark:bg-[#172033] border-b border-slate-200/80 dark:border-slate-700/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -901,6 +1200,48 @@ export const AiAdminView: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+
+                {/* Mobile compact cards */}
+                <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {historyMatrix.rows.map((r) => (
+                    <div key={r.name} className="p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          {r.name} ({formatRoleShort(r.role)})
+                        </span>
+                        <span className="text-xs font-bold text-[#0C4A6E] dark:text-sky-300 tabular-nums">
+                          Tổng: {formatVnd(r.totalPaid)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {r.cells.map((cell, idx) => {
+                          const p = historyMatrix.periodsList[idx];
+                          return (
+                            <span
+                              key={cell.periodId}
+                              className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border tabular-nums ${
+                                cell.status === "PAID"
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800"
+                                  : cell.status === "PENDING"
+                                  ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800"
+                                  : "bg-slate-50 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700"
+                              }`}
+                            >
+                              T{normalizeMonthCompareKey(p?.monthLabel || "")}:{" "}
+                              {cell.status === "PAID"
+                                ? formatVnd(cell.amount)
+                                : cell.status === "PENDING"
+                                ? "Chờ duyệt"
+                                : cell.status === "NONE"
+                                ? "—"
+                                : "Chưa đóng"}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -916,8 +1257,167 @@ export const AiAdminView: React.FC = () => {
               onResetToUnpaid={handleResetPayment}
             />
           </aside>
+          </div>
         </section>
       </main>
+
+      {/* Dialog Xem Mã VietQR & Nộp Minh Chứng Dành Cho Admin */}
+      <Dialog open={isQrModalOpen} onOpenChange={setIsQrModalOpen}>
+        <DialogContent className="w-[calc(100%-1rem)] max-w-md max-h-[92vh] !flex flex-col gap-0 p-0 overflow-hidden bg-white dark:bg-[#111827] rounded-3xl border border-slate-200 dark:border-[#1E293B]">
+          <DialogHeader className="shrink-0 px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+            <DialogTitle className="flex items-center gap-2.5 text-[16px] font-bold text-slate-900 dark:text-white">
+              <span className="p-2 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-400">
+                <QrCode className="w-4 h-4" />
+              </span>
+              <span>VietQR &amp; Nộp minh chứng</span>
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+            {memberRows.length > 0 && (
+              <div className="space-y-1">
+                <label htmlFor="admin-qr-member-select" className="text-xs font-semibold text-slate-600 dark:text-slate-300 block">
+                  Tạo mã QR cho thành viên
+                </label>
+                <select
+                  id="admin-qr-member-select"
+                  value={selectedQrRow?.memberName || ""}
+                  onChange={(e) => setQrMemberName(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F8FAFC] dark:bg-[#172033] text-xs font-semibold text-slate-900 dark:text-white outline-none"
+                >
+                  {memberRows.map((r) => (
+                    <option key={r.memberName} value={r.memberName}>
+                      {r.memberName} — {formatVnd(r.amount)} ({r.status === "PAID" ? "Đã đóng" : r.status === "PENDING" ? "Chờ duyệt" : "Chưa đóng"})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="p-4 rounded-2xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/80 dark:border-slate-700 flex flex-col items-center gap-2.5">
+              <div className="w-[210px] h-[210px] rounded-2xl bg-white p-3 border border-slate-200 shadow-xs flex items-center justify-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={activeQrUrl}
+                  alt="VietQR Quỹ AI"
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  downloadVietQrImage(
+                    activeQrUrl,
+                    `VietQR_${selectedQrRow?.memberName || "QuyAI"}_${activePeriod?.monthLabel || ""}.png`
+                  )
+                }
+                className="rounded-xl h-8 px-3 text-xs font-semibold border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              >
+                <Download className="w-3.5 h-3.5 mr-1.5 text-[#0284C7]" />
+                Tải ảnh QR về máy
+              </Button>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              <div className="px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-slate-500">Ngân hàng</span>
+                <span className="font-bold text-slate-900 dark:text-white">{aiBankSettings.bankCode} Bank</span>
+              </div>
+              <div className="px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-slate-500">STK</span>
+                <button
+                  type="button"
+                  onClick={() => copyQrField("stk", aiBankSettings.accountNumber)}
+                  className="inline-flex items-center gap-1.5 font-bold text-slate-900 dark:text-white tabular-nums cursor-pointer"
+                >
+                  <span>{aiBankSettings.accountNumber}</span>
+                  {copiedQrField === "stk" ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3 text-[#0284C7]" />}
+                </button>
+              </div>
+              <div className="px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-slate-500">Số tiền</span>
+                <button
+                  type="button"
+                  onClick={() => copyQrField("amt", String(selectedQrRow?.amount || 0))}
+                  className="inline-flex items-center gap-1.5 font-bold text-[#0C4A6E] dark:text-sky-300 tabular-nums cursor-pointer"
+                >
+                  <span>{formatVnd(selectedQrRow?.amount || 0)}</span>
+                  {copiedQrField === "amt" ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3 text-[#0284C7]" />}
+                </button>
+              </div>
+              <div className="px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-slate-500 whitespace-nowrap">Nội dung CK</span>
+                <button
+                  type="button"
+                  onClick={() => copyQrField("ck", activeQrContent)}
+                  className="inline-flex items-center gap-1.5 font-bold text-slate-900 dark:text-white truncate cursor-pointer"
+                >
+                  <span className="truncate">{activeQrContent}</span>
+                  {copiedQrField === "ck" ? <Check className="w-3 h-3 text-emerald-600 flex-shrink-0" /> : <Copy className="w-3 h-3 text-[#0284C7] flex-shrink-0" />}
+                </button>
+              </div>
+            </div>
+
+            {selectedQrRow && selectedQrRow.status !== "PAID" && activePeriod?.status !== "CLOSED" && (
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  Nộp ảnh minh chứng cho {selectedQrRow.memberName} lên Drive
+                </p>
+                <label className="block cursor-pointer">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      handlePickAdminProof(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                    className="hidden"
+                  />
+                  <div className="p-3 rounded-xl border border-dashed border-[#0284C7]/50 bg-[#F0F9FF]/60 dark:bg-[#172033] text-center space-y-1">
+                    {adminProofPreview ? (
+                      <div className="space-y-1">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={adminProofPreview} alt="Bill" className="max-h-32 mx-auto rounded-lg object-contain" />
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7]">
+                          <ImagePlus className="w-3.5 h-3.5" /> Chọn ảnh khác
+                        </span>
+                      </div>
+                    ) : (
+                      <>
+                        <UploadCloud className="w-5 h-5 text-[#0284C7] mx-auto" />
+                        <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                          Chọn ảnh chuyển khoản từ máy
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </label>
+
+                {adminProofPreview && (
+                  <Input
+                    value={adminProofNote}
+                    onChange={(e) => setAdminProofNote(e.target.value)}
+                    placeholder="Ghi chú (nếu có)..."
+                    className="rounded-xl h-8 text-xs"
+                  />
+                )}
+
+                <Button
+                  type="button"
+                  disabled={!adminProofBase64 || isSubmittingAdminProof}
+                  onClick={() => handleSubmitAdminProof(selectedQrRow)}
+                  className="w-full rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold h-9"
+                >
+                  {isSubmittingAdminProof && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
+                  Gửi minh chứng lên Drive
+                </Button>
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Mobile / Tablet Quick Review Drawer Dialog (<xl) */}
       <Dialog open={mobileReviewOpen} onOpenChange={setMobileReviewOpen}>

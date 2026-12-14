@@ -55,19 +55,51 @@ export function buildTransferContent(memberName: string, monthLabel: string): st
   return `${cleanName} - Tien AI ${transferMonth}`.trim();
 }
 
+export const VIETQR_BANK_PRESETS = [
+  { code: "MB", bin: "970422", name: "Ngân hàng TMCP Quân đội (MB Bank)", shortName: "MB Bank" },
+  { code: "VCB", bin: "970436", name: "Ngân hàng TMCP Ngoại thương (Vietcombank)", shortName: "Vietcombank" },
+  { code: "TCB", bin: "970407", name: "Ngân hàng TMCP Kỹ thương (Techcombank)", shortName: "Techcombank" },
+  { code: "BIDV", bin: "970418", name: "Ngân hàng TMCP Đầu tư & Phát triển (BIDV)", shortName: "BIDV" },
+  { code: "ICB", bin: "970415", name: "Ngân hàng TMCP Công thương (VietinBank)", shortName: "VietinBank" },
+  { code: "ACB", bin: "970416", name: "Ngân hàng TMCP Á Châu (ACB)", shortName: "ACB" },
+  { code: "VPB", bin: "970432", name: "Ngân hàng TMCP Việt Nam Thịnh Vượng (VPBank)", shortName: "VPBank" },
+  { code: "TPB", bin: "970423", name: "Ngân hàng TMCP Tiên Phong (TPBank)", shortName: "TPBank" },
+  { code: "STB", bin: "970403", name: "Ngân hàng TMCP Sài Gòn Thương Tín (Sacombank)", shortName: "Sacombank" },
+] as const;
+
+export function normalizeVietQrBankCode(rawCode?: string): string {
+  const clean = String(rawCode || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!clean) return "MB";
+  if (clean === "MBBANK" || clean === "MBB" || clean === "MBBANKVN" || clean === "970422" || clean === "MB") {
+    return "MB";
+  }
+  if (clean === "VIETCOMBANK" || clean === "970436") return "VCB";
+  if (clean === "TECHCOMBANK" || clean === "970407") return "TCB";
+  if (clean === "VIETINBANK" || clean === "CTG" || clean === "970415") return "ICB";
+  if (clean === "970418") return "BIDV";
+  if (clean === "970416") return "ACB";
+  if (clean === "VPBANK" || clean === "970432") return "VPB";
+  if (clean === "TPBANK" || clean === "970423") return "TPB";
+  if (clean === "SACOMBANK" || clean === "970403") return "STB";
+  const matched = VIETQR_BANK_PRESETS.find((b) => b.code === clean || b.bin === clean);
+  return matched ? matched.code : clean;
+}
+
 export function buildVietQrUrl(params: {
   bankCode?: string;
   accountNumber?: string;
   accountName?: string;
   amount: number;
   addInfo: string;
+  template?: "qr_only" | "compact2";
 }): string {
-  const bank = encodeURIComponent(params.bankCode || DEFAULT_AI_BANK_SETTINGS.bankCode);
-  const stk = encodeURIComponent(params.accountNumber || DEFAULT_AI_BANK_SETTINGS.accountNumber);
+  const bank = encodeURIComponent(normalizeVietQrBankCode(params.bankCode || DEFAULT_AI_BANK_SETTINGS.bankCode));
+  const stk = encodeURIComponent(String(params.accountNumber || DEFAULT_AI_BANK_SETTINGS.accountNumber).replace(/\s+/g, ""));
   const amount = Math.max(0, Math.round(Number(params.amount) || 0));
   const addInfo = encodeURIComponent(params.addInfo || "");
-  const accountName = params.accountName ? `&accountName=${encodeURIComponent(params.accountName)}` : "";
-  return `https://img.vietqr.io/image/${bank}-${stk}-compact2.png?amount=${amount}&addInfo=${addInfo}${accountName}`;
+  const accountName = params.accountName ? `&accountName=${encodeURIComponent(params.accountName.trim())}` : "";
+  const tpl = params.template || "qr_only";
+  return `https://img.vietqr.io/image/${bank}-${stk}-${tpl}.png?amount=${amount}&addInfo=${addInfo}${accountName}`;
 }
 
 export function formatVnd(amount: number | string | undefined): string {
@@ -138,42 +170,91 @@ export function getDriveFallbackThumbnailUrl(url?: string, fileId?: string): str
 
 export async function compressImageToBase64(
   file: File,
-  maxWidth = 1280,
-  quality = 0.82
+  maxWidth = 1080,
+  quality = 0.78
 ): Promise<{ base64: string; mimeType: string; previewUrl: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Không thể đọc file ảnh."));
-    reader.onload = () => {
+  const maxHeight = 1440;
+  const maxPixels = 1_555_200;
+
+  const decodeViaUrl = (srcUrl: string): Promise<HTMLImageElement> =>
+    new Promise((resolve, reject) => {
       const img = new Image();
-      img.onerror = () => reject(new Error("File không phải định dạng ảnh hợp lệ."));
-      img.onload = () => {
-        let width = img.width;
-        let height = img.height;
-        if (width > maxWidth) {
-          height = Math.round((height * maxWidth) / width);
-          width = maxWidth;
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          reject(new Error("Trình duyệt không hỗ trợ xử lý ảnh."));
-          return;
-        }
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
-        const mimeType = "image/jpeg";
-        const dataUrl = canvas.toDataURL(mimeType, quality);
-        const base64 = dataUrl.split(",")[1] || "";
-        resolve({ base64, mimeType, previewUrl: dataUrl });
-      };
-      img.src = String(reader.result || "");
-    };
-    reader.readAsDataURL(file);
-  });
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("IMAGE_DECODE_FAILED"));
+      img.src = srcUrl;
+    });
+
+  const readAsDataUrl = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Không thể đọc file ảnh từ thiết bị."));
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.readAsDataURL(blob);
+    });
+
+  let objectUrl = "";
+  try {
+    let img: HTMLImageElement;
+    try {
+      objectUrl = URL.createObjectURL(file);
+      img = await decodeViaUrl(objectUrl);
+    } catch {
+      const rawDataUrl = await readAsDataUrl(file);
+      try {
+        img = await decodeViaUrl(rawDataUrl);
+      } catch {
+        throw new Error(
+          "Định dạng ảnh chưa hỗ trợ trực tiếp (VD: HEIC). Vui lòng chọn ảnh PNG/JPG hoặc chụp màn hình."
+        );
+      }
+    }
+
+    let width = img.naturalWidth || img.width;
+    let height = img.naturalHeight || img.height;
+    if (!width || !height) {
+      throw new Error("Không đọc được kích thước ảnh. Vui lòng thử chọn lại ảnh.");
+    }
+
+    const scaleW = width > maxWidth ? maxWidth / width : 1;
+    const scaleH = height > maxHeight ? maxHeight / height : 1;
+    const scaleP = width * height > maxPixels ? Math.sqrt(maxPixels / (width * height)) : 1;
+    const scale = Math.min(scaleW, scaleH, scaleP);
+    if (scale < 1) {
+      width = Math.max(1, Math.round(width * scale));
+      height = Math.max(1, Math.round(height * scale));
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Trình duyệt không hỗ trợ xử lý ảnh.");
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const mimeType = "image/jpeg";
+    let dataUrl = canvas.toDataURL(mimeType, quality);
+    let base64 = dataUrl.split(",")[1] || "";
+
+    // Keep mobile upload payload light (< ~320KB) so GAS + Drive responds fast over 4G
+    if (base64.length > 420_000) {
+      dataUrl = canvas.toDataURL(mimeType, 0.62);
+      base64 = dataUrl.split(",")[1] || "";
+    }
+    if (!base64) {
+      throw new Error("Không thể nén ảnh minh chứng. Vui lòng thử ảnh nhỏ hơn.");
+    }
+    return { base64, mimeType, previewUrl: dataUrl };
+  } finally {
+    if (objectUrl) {
+      try {
+        URL.revokeObjectURL(objectUrl);
+      } catch {}
+    }
+  }
 }
 
 export interface ResolvedMemberPaymentRow {

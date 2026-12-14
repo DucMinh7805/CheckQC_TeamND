@@ -43,13 +43,23 @@ export async function postAppData(payload: Record<string, unknown>, primaryUrl =
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json && json.status === "error") {
-        throw new Error(json.message || "Máy chủ báo lỗi khi xử lý dữ liệu!");
+    const text = await res.text();
+    let json: Record<string, unknown> | null = null;
+    try {
+      json = JSON.parse(text);
+    } catch {}
+
+    if (res.ok && json) {
+      if (json.status === "error") {
+        throw new Error(String(json.message || "Máy chủ báo lỗi khi xử lý dữ liệu!"));
       }
       return json;
     }
+
+    if (json && typeof json.message === "string" && json.message) {
+      throw new Error(json.message);
+    }
+    throw new Error(`Máy chủ phản hồi lỗi (HTTP ${res.status}). Vui lòng thử lại!`);
   } catch (e: unknown) {
     console.warn("Proxy POST lỗi:", e);
     if (e instanceof Error && e.message) throw e;

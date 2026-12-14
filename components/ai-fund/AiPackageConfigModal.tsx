@@ -304,12 +304,12 @@ const AiPackageConfigForm: React.FC<{
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-900">
-          <div className="grid grid-cols-[1fr_90px_140px] px-3.5 py-2 bg-[#F8FAFC] dark:bg-[#172033] border-b border-slate-200 dark:border-slate-700 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          <div className="grid grid-cols-[minmax(0,1fr)_64px_108px] sm:grid-cols-[1fr_90px_140px] px-2.5 sm:px-3.5 py-2 bg-[#F8FAFC] dark:bg-[#172033] border-b border-slate-200 dark:border-slate-700 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
             <span>Thành viên</span>
             <span className="text-center">Vai trò</span>
             <span className="text-right">Số tiền đóng</span>
           </div>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-60 overflow-y-auto">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto">
             {users.map((u) => {
               const checked = members.includes(u.name);
               const val =
@@ -320,7 +320,7 @@ const AiPackageConfigForm: React.FC<{
               return (
                 <div
                   key={u.name}
-                  className={`grid grid-cols-[1fr_90px_140px] items-center px-3.5 py-2.5 gap-2 transition ${
+                  className={`grid grid-cols-[minmax(0,1fr)_64px_108px] sm:grid-cols-[1fr_90px_140px] items-center px-2.5 sm:px-3.5 py-2.5 gap-1.5 sm:gap-2 transition ${
                     checked
                       ? "bg-white dark:bg-slate-900"
                       : "bg-[#F8FAFC] dark:bg-slate-900/40 opacity-65"
@@ -359,7 +359,7 @@ const AiPackageConfigForm: React.FC<{
                         {formatVnd(val)}
                       </span>
                     ) : (
-                      <div className="relative w-28">
+                      <div className="relative w-24 sm:w-28">
                         <Input
                           type="number"
                           min={0}
@@ -454,7 +454,7 @@ export const AiPackageConfigModal: React.FC<AiPackageConfigModalProps> = ({
             <div>
               <span className="block">Cấu hình Gói AI &amp; Số tiền đóng</span>
               <span className="block text-xs font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-                Chỉ Admin thấy giá mua gói và bảng chia tiền này
+                Khi lưu sẽ tự động đồng bộ giá &amp; thành viên vào các đợt thu đang mở
               </span>
             </div>
           </DialogTitle>
