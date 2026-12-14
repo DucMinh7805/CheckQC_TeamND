@@ -372,6 +372,7 @@ export interface ResolvedMemberPaymentRow {
   role: string;
   packageName: string;
   amount: number;
+  expectedAmount?: number;
   status: AiPaymentStatus;
   payment?: AiPaymentRecord;
 }
@@ -434,12 +435,15 @@ export function resolvePeriodMemberRows(
       return matchedKey ? Number(period.memberAmounts[matchedKey]) : undefined;
     })();
 
+    const expectedAmount =
+      periodMapAmount !== undefined
+        ? periodMapAmount
+        : Number(period.defaultAmount) || 0;
+
     const resolvedAmount =
       payment && Number(payment.amount) > 0
         ? Number(payment.amount)
-        : periodMapAmount !== undefined
-        ? periodMapAmount
-        : Number(period.defaultAmount) || 0;
+        : expectedAmount;
 
     return {
       memberName: displayName,
@@ -447,6 +451,7 @@ export function resolvePeriodMemberRows(
       role: userObj?.role || "WORKER",
       packageName: payment?.package_name || userObj?.ai_package || period.defaultPackage || "Gemini Pro",
       amount: resolvedAmount,
+      expectedAmount,
       status,
       payment,
     };

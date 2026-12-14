@@ -319,6 +319,16 @@ export interface AiBankSettings {
   rawQrTemplate?: string;
 }
 
+export interface AiAutoReminderSchedule {
+  enabled: boolean;
+  scheduledDate: string; // YYYY-MM-DD do Admin chốt cụ thể
+  notifyMembers: boolean;
+  notifyAdmin: boolean;
+  customNote?: string;
+  lastTriggeredDate?: string;
+  lastTriggeredResult?: string;
+}
+
 export interface AppConfigMap {
   nd_salary_rates?: {
     mcqCopy: number;
@@ -334,6 +344,7 @@ export interface AppConfigMap {
   ai_periods?: AiBillingPeriod[];
   ai_bank_settings?: Partial<AiBankSettings>;
   ai_package_config?: AiPackageConfig;
+  ai_auto_reminder?: AiAutoReminderSchedule;
   [key: string]: unknown;
 }
 
