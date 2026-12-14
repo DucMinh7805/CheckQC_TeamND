@@ -109,9 +109,19 @@ interface AiFundHeaderProps {
   memberPackageName?: string;
 }
 
-export async function downloadVietQrImage(qrUrl: string, filename = "VietQR_QuyAI.png"): Promise<boolean> {
+export async function downloadVietQrImage(qrSrc: string, filename = "VietQR_QuyAI.png"): Promise<boolean> {
   try {
-    const res = await fetch(qrUrl);
+    if (qrSrc.startsWith("data:")) {
+      const a = document.createElement("a");
+      a.href = qrSrc;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return true;
+    }
+
+    const res = await fetch(qrSrc);
     const contentType = res.headers.get("content-type") || "";
     const textOrBlob = contentType.includes("svg") ? await res.text() : await res.blob();
 
@@ -155,7 +165,7 @@ export async function downloadVietQrImage(qrUrl: string, filename = "VietQR_QuyA
     return true;
   } catch {
     if (typeof window !== "undefined") {
-      window.open(qrUrl, "_blank", "noopener,noreferrer");
+      window.open(qrSrc, "_blank", "noopener,noreferrer");
     }
     return false;
   }

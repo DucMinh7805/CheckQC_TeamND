@@ -4,9 +4,11 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { postAppData } from "@/lib/api";
 import {
+  buildEmvVietQrPayload,
   buildTransferContent,
   buildVietQrUrl,
   compressImageToBase64,
+  formatBankDisplayLabel,
   formatDueDateVi,
   formatVnd,
   resolvePeriodMemberRows,
@@ -45,6 +47,7 @@ import {
   downloadVietQrImage,
 } from "./AiFundShared";
 import { AiDrivePreviewImage } from "./AiDrivePreviewImage";
+import { AiVietQrImage } from "./AiVietQrImage";
 
 export const AiMemberView: React.FC = () => {
   const {
@@ -72,6 +75,7 @@ export const AiMemberView: React.FC = () => {
   const [receiptDialogPayment, setReceiptDialogPayment] = useState<AiPaymentRecord | null>(null);
   const [isQrZoomOpen, setIsQrZoomOpen] = useState<boolean>(false);
   const [highlightPaymentZone, setHighlightPaymentZone] = useState<boolean>(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
 
   const activePeriod = useMemo(() => {
     const found = aiPeriods.find((p) => p.id === selectedPeriodId);
@@ -126,6 +130,18 @@ export const AiMemberView: React.FC = () => {
   const transferContent = useMemo(() => {
     return buildTransferContent(currentUser?.name || "ThanhVien", activePeriod?.monthLabel || "12/2026");
   }, [currentUser, activePeriod]);
+
+  const bankDisplayLabel = formatBankDisplayLabel(aiBankSettings.bankCode, aiBankSettings.bankName);
+
+  const emvPayload = useMemo(() => {
+    return buildEmvVietQrPayload({
+      bankCode: aiBankSettings.bankCode,
+      accountNumber: aiBankSettings.accountNumber,
+      amount: myRow?.amount || 0,
+      addInfo: transferContent,
+      rawQrTemplate: aiBankSettings.rawQrTemplate,
+    });
+  }, [aiBankSettings, myRow, transferContent]);
 
   const qrUrl = useMemo(() => {
     return buildVietQrUrl({
@@ -485,19 +501,20 @@ export const AiMemberView: React.FC = () => {
                               Bước 1: Chuyển khoản VietQR
                             </span>
                             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                              {aiBankSettings.bankCode} Bank
+                              {bankDisplayLabel}
                             </span>
                           </div>
                           <div className="w-[208px] h-[208px] rounded-2xl bg-white p-3 border border-slate-200 flex items-center justify-center overflow-hidden shadow-xs">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={qrUrl}
+                            <AiVietQrImage
+                              emvPayload={emvPayload}
+                              fallbackUrl={qrUrl}
                               alt={`VietQR đóng quỹ ${activePeriod.monthLabel}`}
                               className="w-full h-full object-contain"
+                              onDataUrlReady={setQrDataUrl}
                             />
                           </div>
                           <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 text-center">
-                            Quét mã QR hoặc tải ảnh QR về để mở bằng App Ngân hàng
+                            Quét mã QR hoặc tải ảnh QR về để mở bằng App Ngân hàng / MoMo
                           </p>
                           <div className="grid grid-cols-2 gap-2 w-full">
                             <button
@@ -512,7 +529,7 @@ export const AiMemberView: React.FC = () => {
                               type="button"
                               onClick={() =>
                                 downloadVietQrImage(
-                                  qrUrl,
+                                  qrDataUrl || qrUrl,
                                   `VietQR_${currentUser?.name || "QuyAI"}_${activePeriod.monthLabel}.png`
                                 )
                               }
@@ -527,9 +544,10 @@ export const AiMemberView: React.FC = () => {
                         {/* 4 dòng thông tin CK */}
                         <div className="rounded-xl border border-slate-200/80 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                           <div className="px-3 py-2.5 flex items-center justify-between gap-2">
-                            <span className="text-slate-500 dark:text-slate-400">Ngân hàng</span>
-                            <span className="font-bold text-slate-900 dark:text-white">
-                              {aiBankSettings.bankCode} Bank
+                            <span className="text-slate-500 dark:text-slate-400">Ngân hàng / Ví</span>
+                            <span className="font-bold text-slate-900 dark:text-white text-right">
+                              {bankDisplayLabel}
+                              {aiBankSettings.accountName ? ` — ${aiBankSettings.accountName}` : ""}
                             </span>
                           </div>
                           <div className="px-3 py-2 flex items-center justify-between gap-2">
@@ -958,21 +976,22 @@ export const AiMemberView: React.FC = () => {
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-[#0C4A6E] dark:text-white flex items-center gap-2">
               <QrCode className="w-4 h-4 text-[#0284C7]" />
-              <span>VietQR {aiBankSettings.bankCode} Bank</span>
+              <span>VietQR {bankDisplayLabel}</span>
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <div className="p-4 rounded-2xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200 dark:border-slate-700 flex flex-col items-center gap-2">
               <div className="w-[248px] h-[248px] rounded-2xl bg-white p-3.5 border border-slate-200 shadow-xs flex items-center justify-center">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={qrUrl}
+                <AiVietQrImage
+                  emvPayload={emvPayload}
+                  fallbackUrl={qrUrl}
                   alt="VietQR phóng to"
                   className="w-full h-full object-contain"
                 />
               </div>
               <p className="text-xs font-bold text-[#0C4A6E] dark:text-sky-300 tabular-nums">
                 {formatVnd(myRow?.amount || 0)} — {aiBankSettings.accountNumber}
+                {aiBankSettings.accountName ? ` (${aiBankSettings.accountName})` : ""}
               </p>
               <p className="text-[11px] text-slate-600 dark:text-slate-300 text-center">
                 Nội dung: <strong>{transferContent}</strong>
@@ -992,7 +1011,7 @@ export const AiMemberView: React.FC = () => {
                 type="button"
                 onClick={() =>
                   downloadVietQrImage(
-                    qrUrl,
+                    qrDataUrl || qrUrl,
                     `VietQR_${currentUser?.name || "QuyAI"}_${activePeriod?.monthLabel || ""}.png`
                   )
                 }

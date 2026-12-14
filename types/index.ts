@@ -310,12 +310,13 @@ export interface AiBillingPeriod {
 }
 
 export interface AiBankSettings {
-  bankCode: string; // VD: "MB"
+  bankCode: string; // VD: "MOMO" hoặc "MB"
   bankName: string;
   accountNumber: string;
   accountName: string;
   defaultAmount: number;
   portalUrl?: string;
+  rawQrTemplate?: string;
 }
 
 export interface AppConfigMap {

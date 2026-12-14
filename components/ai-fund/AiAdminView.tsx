@@ -6,13 +6,16 @@ import { postAppData } from "@/lib/api";
 import {
   AI_DRIVE_FOLDER_URL,
   ResolvedMemberPaymentRow,
+  buildEmvVietQrPayload,
   buildTransferContent,
   buildVietQrUrl,
   compressImageToBase64,
   computeEqualShare,
+  formatBankDisplayLabel,
   formatTransferMonth,
   formatVnd,
   normalizeMonthCompareKey,
+  normalizeVietQrBankCode,
   resolvePackageMemberAmounts,
   resolvePeriodMemberRows,
 } from "@/lib/ai-fund";
@@ -60,6 +63,7 @@ import { AiBankConfigModal } from "./AiBankConfigModal";
 import { AiCreatePeriodModal } from "./AiCreatePeriodModal";
 import { AiReminderModal } from "./AiReminderModal";
 import { AiQuickReviewPanel } from "./AiQuickReviewPanel";
+import { AiVietQrImage } from "./AiVietQrImage";
 
 export const AiAdminView: React.FC = () => {
   const {
@@ -97,6 +101,7 @@ export const AiAdminView: React.FC = () => {
   const [isSyncingPeriod, setIsSyncingPeriod] = useState<boolean>(false);
   const [copiedStk, setCopiedStk] = useState<boolean>(false);
   const [copiedQrField, setCopiedQrField] = useState<string>("");
+  const [adminQrDataUrl, setAdminQrDataUrl] = useState<string>("");
 
   const [toastMsg, setToastMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const notify = (type: "ok" | "err", text: string) => {
@@ -439,7 +444,7 @@ export const AiAdminView: React.FC = () => {
       action: "AI_SEND_REMINDER",
       month_label: activePeriod.monthLabel,
       due_date: activePeriod.dueDate || "",
-      bank_code: aiBankSettings.bankCode,
+      bank_code: normalizeVietQrBankCode(aiBankSettings.bankCode) === "MOMO" ? "971025" : normalizeVietQrBankCode(aiBankSettings.bankCode),
       bank_name: aiBankSettings.bankName,
       account_number: aiBankSettings.accountNumber,
       account_name: aiBankSettings.accountName,
@@ -540,6 +545,18 @@ export const AiAdminView: React.FC = () => {
     const mName = selectedQrRow?.memberName || currentUser?.name || "ThanhVien";
     return buildTransferContent(mName, activePeriod?.monthLabel || "12/2026");
   }, [selectedQrRow, currentUser, activePeriod]);
+
+  const bankDisplayLabel = formatBankDisplayLabel(aiBankSettings.bankCode, aiBankSettings.bankName);
+
+  const activeQrEmvPayload = useMemo(() => {
+    return buildEmvVietQrPayload({
+      bankCode: aiBankSettings.bankCode,
+      accountNumber: aiBankSettings.accountNumber,
+      amount: selectedQrRow?.amount || 0,
+      addInfo: activeQrContent,
+      rawQrTemplate: aiBankSettings.rawQrTemplate,
+    });
+  }, [aiBankSettings, selectedQrRow, activeQrContent]);
 
   const activeQrUrl = useMemo(() => {
     return buildVietQrUrl({
@@ -871,7 +888,7 @@ export const AiAdminView: React.FC = () => {
                 Nơi nhận tiền &amp; VietQR
               </span>
               <span className="px-2.5 py-0.5 rounded-lg bg-[#0284C7] text-white text-xs font-bold whitespace-nowrap">
-                {aiBankSettings.bankCode || "MB"} Bank
+                {bankDisplayLabel}
               </span>
             </div>
 
@@ -1296,11 +1313,12 @@ export const AiAdminView: React.FC = () => {
 
             <div className="p-4 rounded-2xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/80 dark:border-slate-700 flex flex-col items-center gap-2.5">
               <div className="w-[210px] h-[210px] rounded-2xl bg-white p-3 border border-slate-200 shadow-xs flex items-center justify-center">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={activeQrUrl}
+                <AiVietQrImage
+                  emvPayload={activeQrEmvPayload}
+                  fallbackUrl={activeQrUrl}
                   alt="VietQR Quỹ AI"
                   className="w-full h-full object-contain"
+                  onDataUrlReady={setAdminQrDataUrl}
                 />
               </div>
               <Button
@@ -1309,7 +1327,7 @@ export const AiAdminView: React.FC = () => {
                 size="sm"
                 onClick={() =>
                   downloadVietQrImage(
-                    activeQrUrl,
+                    adminQrDataUrl || activeQrUrl,
                     `VietQR_${selectedQrRow?.memberName || "QuyAI"}_${activePeriod?.monthLabel || ""}.png`
                   )
                 }
@@ -1322,8 +1340,11 @@ export const AiAdminView: React.FC = () => {
 
             <div className="rounded-xl border border-slate-200/80 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               <div className="px-3 py-2 flex items-center justify-between gap-2">
-                <span className="text-slate-500">Ngân hàng</span>
-                <span className="font-bold text-slate-900 dark:text-white">{aiBankSettings.bankCode} Bank</span>
+                <span className="text-slate-500">Ngân hàng / Ví</span>
+                <span className="font-bold text-slate-900 dark:text-white">
+                  {bankDisplayLabel}
+                  {aiBankSettings.accountName ? ` — ${aiBankSettings.accountName}` : ""}
+                </span>
               </div>
               <div className="px-3 py-2 flex items-center justify-between gap-2">
                 <span className="text-slate-500">STK</span>

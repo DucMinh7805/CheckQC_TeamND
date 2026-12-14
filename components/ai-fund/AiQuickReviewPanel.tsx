@@ -5,6 +5,7 @@ import { AiBankSettings } from "@/types";
 import {
   ResolvedMemberPaymentRow,
   buildTransferContent,
+  formatBankDisplayLabel,
   formatVnd,
 } from "@/lib/ai-fund";
 import { Button } from "@/components/ui/button";
@@ -157,7 +158,7 @@ const AiQuickReviewBody: React.FC<{
           <div className="flex items-center justify-between gap-2">
             <span className="text-slate-500 dark:text-slate-400">Tài khoản nhận</span>
             <span className="font-semibold text-slate-800 dark:text-slate-100 tabular-nums text-right">
-              {bankSettings.bankCode} - {bankSettings.accountNumber}
+              {formatBankDisplayLabel(bankSettings.bankCode, bankSettings.bankName)} - {bankSettings.accountNumber}
             </span>
           </div>
         </div>

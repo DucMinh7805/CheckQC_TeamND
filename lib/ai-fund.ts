@@ -7,13 +7,17 @@ import type {
   User,
 } from "@/types";
 
+export const MOMO_DEFAULT_RAW_QR =
+  "00020101021138540010A00000072701240006971025011007969897030208QRIBFTTA53037045802VN62450515MOMOW2W799655480622KwgDtfnY4xlzh5lJOMzgkg6304AE98";
+
 export const DEFAULT_AI_BANK_SETTINGS: AiBankSettings = {
-  bankCode: "MB",
-  bankName: "Ngân hàng TMCP Quân đội (MB Bank)",
-  accountNumber: "000700820005",
-  accountName: "",
+  bankCode: "MOMO",
+  bankName: "Ví điện tử MoMo (VietQR)",
+  accountNumber: "0796989703",
+  accountName: "NGUYEN DUC MINH",
   defaultAmount: 0,
   portalUrl: "",
+  rawQrTemplate: MOMO_DEFAULT_RAW_QR,
 };
 
 export const AI_DRIVE_FOLDER_URL =
@@ -56,6 +60,7 @@ export function buildTransferContent(memberName: string, monthLabel: string): st
 }
 
 export const VIETQR_BANK_PRESETS = [
+  { code: "MOMO", bin: "971025", name: "Ví điện tử MoMo (VietQR)", shortName: "Ví MoMo" },
   { code: "MB", bin: "970422", name: "Ngân hàng TMCP Quân đội (MB Bank)", shortName: "MB Bank" },
   { code: "VCB", bin: "970436", name: "Ngân hàng TMCP Ngoại thương (Vietcombank)", shortName: "Vietcombank" },
   { code: "TCB", bin: "970407", name: "Ngân hàng TMCP Kỹ thương (Techcombank)", shortName: "Techcombank" },
@@ -69,7 +74,10 @@ export const VIETQR_BANK_PRESETS = [
 
 export function normalizeVietQrBankCode(rawCode?: string): string {
   const clean = String(rawCode || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (!clean) return "MB";
+  if (!clean) return "MOMO";
+  if (clean === "MOMO" || clean === "VIMOMO" || clean === "MSERVICE" || clean === "971025") {
+    return "MOMO";
+  }
   if (clean === "MBBANK" || clean === "MBB" || clean === "MBBANKVN" || clean === "970422" || clean === "MB") {
     return "MB";
   }
@@ -85,6 +93,105 @@ export function normalizeVietQrBankCode(rawCode?: string): string {
   return matched ? matched.code : clean;
 }
 
+export function formatBankDisplayLabel(bankCode?: string, bankName?: string): string {
+  const norm = normalizeVietQrBankCode(bankCode);
+  if (norm === "MOMO") return "Ví MoMo";
+  const preset = VIETQR_BANK_PRESETS.find((b) => b.code === norm);
+  if (preset) return preset.shortName;
+  if (bankName && bankName.trim()) return bankName.trim();
+  return `${norm} Bank`;
+}
+
+export function getVietQrBankBin(rawCode?: string): string {
+  const clean = String(rawCode || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (/^\d{6}$/.test(clean)) return clean;
+  const code = normalizeVietQrBankCode(rawCode);
+  const preset = VIETQR_BANK_PRESETS.find((b) => b.code === code);
+  return preset ? preset.bin : "971025";
+}
+
+function tlv(tag: string, value: string): string {
+  const len = String(value.length).padStart(2, "0");
+  return `${tag}${len}${value}`;
+}
+
+export function parseEmvTlv(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  let i = 0;
+  while (i + 4 <= raw.length) {
+    const tag = raw.slice(i, i + 2);
+    const len = parseInt(raw.slice(i + 2, i + 4), 10);
+    if (!Number.isFinite(len) || len < 0 || i + 4 + len > raw.length) break;
+    out[tag] = raw.slice(i + 4, i + 4 + len);
+    i += 4 + len;
+  }
+  return out;
+}
+
+export function computeEmvCrc16(payloadWithoutCrcValue: string): string {
+  let crc = 0xffff;
+  for (let i = 0; i < payloadWithoutCrcValue.length; i++) {
+    crc ^= payloadWithoutCrcValue.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) {
+      crc = (crc & 0x8000) !== 0 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, "0");
+}
+
+/**
+ * Sinh chuỗi EMVCo VietQR chuẩn NAPAS 24/7.
+ * Nếu có rawQrTemplate khớp BIN + STK (VD: MoMo QR gốc có tag 62.05 MOMOW2W...),
+ * giữ nguyên các sub-tag gốc và chỉ chèn số tiền + nội dung CK rồi tính lại CRC16.
+ */
+export function buildEmvVietQrPayload(params: {
+  bankCode?: string;
+  accountNumber?: string;
+  amount: number;
+  addInfo: string;
+  rawQrTemplate?: string;
+}): string {
+  const bin = getVietQrBankBin(params.bankCode);
+  const stk = String(params.accountNumber || DEFAULT_AI_BANK_SETTINGS.accountNumber).replace(/\s+/g, "").trim();
+  const amountNum = Math.max(0, Math.round(Number(params.amount) || 0));
+  const cleanPurpose = removeVietnameseTones(params.addInfo || "")
+    .replace(/[^A-Za-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 50);
+
+  let extra62SubTags = "";
+  const rawTpl = String(params.rawQrTemplate || "").trim();
+  if (rawTpl) {
+    const top = parseEmvTlv(rawTpl);
+    const t38 = parseEmvTlv(top["38"] || "");
+    const t3801 = parseEmvTlv(t38["01"] || "");
+    if (t3801["00"] === bin && t3801["01"] === stk && top["62"]) {
+      const t62 = parseEmvTlv(top["62"]);
+      Object.entries(t62).forEach(([k, v]) => {
+        if (k !== "08" && v) extra62SubTags += tlv(k, v);
+      });
+    }
+  }
+
+  const beneficiaryInfo = tlv("00", bin) + tlv("01", stk);
+  const tag38 = tlv("00", "A000000727") + tlv("01", beneficiaryInfo) + tlv("02", "QRIBFTTA");
+  const tag62Content = extra62SubTags + (cleanPurpose ? tlv("08", cleanPurpose) : "");
+
+  const parts = [
+    tlv("00", "01"),
+    tlv("01", amountNum > 0 ? "12" : "11"),
+    tlv("38", tag38),
+    tlv("53", "704"),
+    ...(amountNum > 0 ? [tlv("54", String(amountNum))] : []),
+    tlv("58", "VN"),
+    ...(tag62Content ? [tlv("62", tag62Content)] : []),
+  ];
+
+  const payloadWithCrcTag = parts.join("") + "6304";
+  return payloadWithCrcTag + computeEmvCrc16(payloadWithCrcTag);
+}
+
 export function buildVietQrUrl(params: {
   bankCode?: string;
   accountNumber?: string;
@@ -93,7 +200,9 @@ export function buildVietQrUrl(params: {
   addInfo: string;
   template?: "qr_only" | "compact2";
 }): string {
-  const bank = encodeURIComponent(normalizeVietQrBankCode(params.bankCode || DEFAULT_AI_BANK_SETTINGS.bankCode));
+  const norm = normalizeVietQrBankCode(params.bankCode || DEFAULT_AI_BANK_SETTINGS.bankCode);
+  const bankParam = norm === "MOMO" ? "971025" : norm;
+  const bank = encodeURIComponent(bankParam);
   const stk = encodeURIComponent(String(params.accountNumber || DEFAULT_AI_BANK_SETTINGS.accountNumber).replace(/\s+/g, ""));
   const amount = Math.max(0, Math.round(Number(params.amount) || 0));
   const addInfo = encodeURIComponent(params.addInfo || "");

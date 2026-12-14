@@ -12,10 +12,13 @@ import { Input } from "@/components/ui/input";
 import { AiBankSettings } from "@/types";
 import {
   VIETQR_BANK_PRESETS,
+  buildEmvVietQrPayload,
   buildVietQrUrl,
+  formatBankDisplayLabel,
   normalizeVietQrBankCode,
 } from "@/lib/ai-fund";
 import { Loader2, QrCode } from "lucide-react";
+import { AiVietQrImage } from "./AiVietQrImage";
 
 interface AiBankConfigModalProps {
   open: boolean;
@@ -35,11 +38,19 @@ const AiBankConfigForm: React.FC<{
   }));
   const [isSaving, setIsSaving] = useState(false);
 
+  const previewEmvPayload = buildEmvVietQrPayload({
+    bankCode: form.bankCode,
+    accountNumber: form.accountNumber,
+    amount: 44000,
+    addInfo: "Ten - Tien AI T12/2026",
+    rawQrTemplate: form.rawQrTemplate,
+  });
+
   const previewQrUrl = buildVietQrUrl({
     bankCode: form.bankCode,
     accountNumber: form.accountNumber,
     accountName: form.accountName,
-    amount: 50000,
+    amount: 44000,
     addInfo: "Ten - Tien AI T12/2026",
   });
 
@@ -52,6 +63,7 @@ const AiBankConfigForm: React.FC<{
         ...form,
         bankCode: normalizedCode,
         accountNumber: form.accountNumber.replace(/\s+/g, "").trim(),
+        rawQrTemplate: form.rawQrTemplate?.trim() || "",
         portalUrl:
           form.portalUrl?.trim() ||
           (typeof window !== "undefined" ? `${window.location.origin}/quy-ai` : ""),
@@ -71,7 +83,7 @@ const AiBankConfigForm: React.FC<{
       <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
         <div className="space-y-1.5">
           <label htmlFor="qr-bank-preset" className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
-            Chọn nhanh ngân hàng chuẩn VietQR
+            Chọn nhanh ngân hàng / Ví chuẩn VietQR
           </label>
           <select
             id="qr-bank-preset"
@@ -79,7 +91,12 @@ const AiBankConfigForm: React.FC<{
             onChange={(e) => {
               const preset = VIETQR_BANK_PRESETS.find((b) => b.code === e.target.value);
               if (preset) {
-                setForm((p) => ({ ...p, bankCode: preset.code, bankName: preset.name }));
+                setForm((p) => ({
+                  ...p,
+                  bankCode: preset.code,
+                  bankName: preset.name,
+                  rawQrTemplate: preset.code === "MOMO" ? p.rawQrTemplate : "",
+                }));
               }
             }}
             className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[13px] font-semibold text-slate-800 dark:text-slate-100 outline-none focus:border-[#0284C7]"
@@ -102,7 +119,7 @@ const AiBankConfigForm: React.FC<{
               id="qr-bank-code"
               value={form.bankCode}
               onChange={(e) => setForm((p) => ({ ...p, bankCode: e.target.value.toUpperCase() }))}
-              placeholder="MB"
+              placeholder="MOMO"
               className="rounded-xl h-10 text-[13px] font-semibold"
             />
           </div>
@@ -115,14 +132,14 @@ const AiBankConfigForm: React.FC<{
               id="qr-bank-name"
               value={form.bankName}
               onChange={(e) => setForm((p) => ({ ...p, bankName: e.target.value }))}
-              placeholder="MB Bank"
+              placeholder="Ví MoMo"
               className="rounded-xl h-10 text-[13px] font-semibold"
             />
           </div>
 
           <div className="space-y-1.5">
             <label htmlFor="qr-stk" className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
-              Số tài khoản
+              Số tài khoản / SĐT nhận
             </label>
             <Input
               id="qr-stk"
@@ -162,16 +179,20 @@ const AiBankConfigForm: React.FC<{
         {/* Live QR check */}
         <div className="p-3 rounded-2xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/80 dark:border-slate-700 flex items-center gap-3.5">
           <div className="w-20 h-20 rounded-xl bg-white p-1.5 border border-slate-200 flex-shrink-0 flex items-center justify-center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={previewQrUrl} alt="Xem thử VietQR" className="w-full h-full object-contain" />
+            <AiVietQrImage
+              emvPayload={previewEmvPayload}
+              fallbackUrl={previewQrUrl}
+              alt="Xem thử VietQR"
+              className="w-full h-full object-contain"
+            />
           </div>
           <div className="text-xs space-y-0.5 min-w-0">
-            <p className="font-bold text-slate-900 dark:text-white">Xem thử mã VietQR chuẩn</p>
+            <p className="font-bold text-slate-900 dark:text-white">Xem thử mã VietQR chuẩn EMVCo</p>
             <p className="text-slate-600 dark:text-slate-300 truncate">
-              {normalizeVietQrBankCode(form.bankCode)} — {form.accountNumber || "—"}
+              {formatBankDisplayLabel(form.bankCode, form.bankName)} — {form.accountNumber || "—"}
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Dùng mẫu QR thuần nền trắng để app ngân hàng nhận diện chính xác.
+              Mã QR được tạo trực tiếp theo chuẩn EMVCo nền trắng, không đè logo che điểm quét.
             </p>
           </div>
         </div>
