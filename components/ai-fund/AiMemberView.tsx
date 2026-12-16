@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useAiFundNavigation } from "@/lib/use-ai-fund-navigation";
 import { useApp } from "@/context/AppContext";
 import { postAppData } from "@/lib/api";
 import {
@@ -37,6 +38,7 @@ export const AiMemberView: React.FC = () => {
     toggleTheme,
   } = useApp();
 
+  const navigation = useAiFundNavigation();
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>("");
   const [previewDataUrl, setPreviewDataUrl] = useState<string>("");
   const [base64Image, setBase64Image] = useState<string>("");
@@ -46,8 +48,14 @@ export const AiMemberView: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [copiedField, setCopiedField] = useState<string>("");
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [receiptDialogPayment, setReceiptDialogPayment] = useState<AiPaymentRecord | null>(null);
-  const [isQrZoomOpen, setIsQrZoomOpen] = useState<boolean>(false);
+  const [selectedReceiptPayment, setSelectedReceiptPayment] = useState<AiPaymentRecord | null>(null);
+  const isQrZoomOpen = navigation.active === "qr";
+  const setIsQrZoomOpen = (open: boolean) => navigation.setOpen("qr", open);
+  const receiptDialogPayment = navigation.active === "receipt" ? selectedReceiptPayment : null;
+  const setReceiptDialogPayment = (payment: AiPaymentRecord | null) => {
+    if (payment) setSelectedReceiptPayment(payment);
+    navigation.setOpen("receipt", Boolean(payment));
+  };
   const [highlightPaymentZone, setHighlightPaymentZone] = useState<boolean>(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
 

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { useAiFundNavigation } from "@/lib/use-ai-fund-navigation";
 import { useApp } from "@/context/AppContext";
 import { postAppData } from "@/lib/api";
 import {
@@ -25,7 +26,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@/components/ai-fund/AiDialog";
 import { BellRing, QrCode } from "lucide-react";
 import { AiFundHeader } from "./AiFundShared";
 import { AiPackageConfigModal } from "./AiPackageConfigModal";
@@ -56,20 +57,29 @@ export const AiAdminView: React.FC = () => {
     toggleTheme,
   } = useApp();
 
+  const navigation = useAiFundNavigation();
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<AiMemberStatusFilter>("ALL");
   const [selectedMemberName, setSelectedMemberName] = useState<string>("");
-  const [mobileReviewOpen, setMobileReviewOpen] = useState<boolean>(false);
+  const mobileReviewOpen = navigation.contains("review");
+  const setMobileReviewOpen = (open: boolean) => navigation.setOpen("review", open);
 
-  const [isManagementOpen, setIsManagementOpen] = useState(false);
-  const [isPackageModalOpen, setIsPackageModalOpen] = useState<boolean>(false);
-  const [isBankModalOpen, setIsBankModalOpen] = useState<boolean>(false);
-  const [isPeriodModalOpen, setIsPeriodModalOpen] = useState<boolean>(false);
+  const isManagementOpen = navigation.active === "management";
+  const setIsManagementOpen = (open: boolean) => navigation.setOpen("management", open);
+  const isPackageModalOpen = navigation.active === "package";
+  const setIsPackageModalOpen = (open: boolean) => navigation.setOpen("package", open);
+  const isBankModalOpen = navigation.active === "bank";
+  const setIsBankModalOpen = (open: boolean) => navigation.setOpen("bank", open);
+  const isPeriodModalOpen = navigation.active === "period";
+  const setIsPeriodModalOpen = (open: boolean) => navigation.setOpen("period", open);
   const [editingPeriod, setEditingPeriod] = useState<AiBillingPeriod | null>(null);
-  const [isReminderOpen, setIsReminderOpen] = useState<boolean>(false);
-  const [isAutoReminderOpen, setIsAutoReminderOpen] = useState<boolean>(false);
+  const isReminderOpen = navigation.active === "reminder";
+  const setIsReminderOpen = (open: boolean) => navigation.setOpen("reminder", open);
+  const isAutoReminderOpen = navigation.active === "auto-reminder";
+  const setIsAutoReminderOpen = (open: boolean) => navigation.setOpen("auto-reminder", open);
 
-  const [isQrModalOpen, setIsQrModalOpen] = useState<boolean>(false);
+  const isQrModalOpen = navigation.active === "qr";
+  const setIsQrModalOpen = (open: boolean) => navigation.setOpen("qr", open);
   const [qrMemberName, setQrMemberName] = useState<string>("");
   const [adminProofPreview, setAdminProofPreview] = useState<string>("");
   const [adminProofBase64, setAdminProofBase64] = useState<string>("");
@@ -657,7 +667,7 @@ export const AiAdminView: React.FC = () => {
 
       {/* Mobile / Tablet Quick Review Drawer Dialog (<xl) */}
       <Dialog open={mobileReviewOpen} onOpenChange={setMobileReviewOpen}>
-        <DialogContent className="w-[calc(100%-1rem)] max-w-md max-h-[92vh] overflow-y-auto p-0 bg-transparent border-none shadow-none xl:hidden">
+        <DialogContent className="w-[calc(100%-1rem)] max-w-md max-h-[92vh] overflow-y-auto p-0 pt-12 bg-white dark:bg-slate-900 border-none shadow-none xl:hidden">
           <DialogHeader className="sr-only">
             <DialogTitle>Xem bill &amp; duyệt nhanh</DialogTitle>
           </DialogHeader>
@@ -685,9 +695,9 @@ export const AiAdminView: React.FC = () => {
         <DialogContent className="w-[calc(100%-1rem)] max-w-3xl max-h-[90dvh] overflow-y-auto bg-white dark:bg-slate-900 p-4 sm:p-6">
           <DialogHeader><DialogTitle>Quản lý gói &amp; đợt thu</DialogTitle></DialogHeader>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <Button variant="outline" className="h-11 justify-start" onClick={() => { setIsManagementOpen(false); setIsPackageModalOpen(true); }}>Gói mặc định</Button>
-            <Button variant="outline" className="h-11 justify-start" onClick={() => { setIsManagementOpen(false); setIsBankModalOpen(true); }}>Tài khoản nhận tiền</Button>
-            <Button className="h-11" onClick={() => { setIsManagementOpen(false); setEditingPeriod(null); setIsPeriodModalOpen(true); }}>+ Tạo đợt thu</Button>
+            <Button variant="outline" className="h-11 justify-start" onClick={() => { setIsPackageModalOpen(true); }}>Gói mặc định</Button>
+            <Button variant="outline" className="h-11 justify-start" onClick={() => { setIsBankModalOpen(true); }}>Tài khoản nhận tiền</Button>
+            <Button className="h-11" onClick={() => { setEditingPeriod(null); setIsPeriodModalOpen(true); }}>+ Tạo đợt thu</Button>
           </div>
           <div className="space-y-3">
             {aiPeriods.map(p => <article key={p.id} className="rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-4">
@@ -702,7 +712,7 @@ export const AiAdminView: React.FC = () => {
                 <div><dt className="text-slate-500">Kết thúc gói</dt><dd className="font-semibold whitespace-nowrap">{formatDueDateVi(p.packageEndsAt) || "Chưa đặt"}</dd></div>
               </dl>
               <div className="grid grid-cols-3 gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
-                <Button className="h-10" variant="outline" onClick={() => { setIsManagementOpen(false); setEditingPeriod(p); setIsPeriodModalOpen(true); }}>Sửa</Button>
+                <Button className="h-10" variant="outline" onClick={() => { setEditingPeriod(p); setIsPeriodModalOpen(true); }}>Sửa</Button>
                 <Button className="h-10" variant="outline" onClick={() => void handleTogglePeriodStatus(p)}>{p.status === "CLOSED" ? "Mở lại" : "Chốt"}</Button>
                 <Button className="h-10 text-rose-600" variant="outline" onClick={() => void handleDeletePeriod(p)}>Xóa</Button>
               </div>
@@ -731,14 +741,13 @@ export const AiAdminView: React.FC = () => {
         open={isPeriodModalOpen}
         onOpenChange={(v) => {
           setIsPeriodModalOpen(v);
-          if (!v) setEditingPeriod(null);
         }}
         users={listUsers}
         packageConfig={aiPackageConfig}
         editingPeriod={editingPeriod}
         periods={aiPeriods}
         onSave={handleSavePeriod}
-        onOpenPackageConfig={() => setIsManagementOpen(true)}
+        onOpenPackageConfig={() => setIsPackageModalOpen(true)}
       />
 
       <AiReminderModal

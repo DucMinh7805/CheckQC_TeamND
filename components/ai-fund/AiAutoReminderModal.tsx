@@ -10,7 +10,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@/components/ai-fund/AiDialog";
 import {
   CalendarCheck2,
   CheckCircle2,

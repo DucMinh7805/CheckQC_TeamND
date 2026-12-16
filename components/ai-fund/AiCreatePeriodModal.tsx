@@ -6,7 +6,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@/components/ai-fund/AiDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CalendarPlus, Check, Loader2, SlidersHorizontal, Users } from "lucide-react";
@@ -419,7 +419,6 @@ export const AiCreatePeriodModal: React.FC<AiCreatePeriodModalProps> = ({
                 <Button
                   type="button"
                   onClick={() => {
-                    onOpenChange(false);
                     onOpenPackageConfig();
                   }}
                   className="rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold h-9 px-4"

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useId } from "react";
 import { AiBankSettings } from "@/types";
 import {
   ResolvedMemberPaymentRow,
@@ -8,6 +8,7 @@ import {
   formatBankDisplayLabel,
   formatVnd,
 } from "@/lib/ai-fund";
+import { useAiFundNavigation } from "@/lib/use-ai-fund-navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -15,7 +16,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@/components/ai-fund/AiDialog";
 import {
   CheckCircle2,
   FileText,
@@ -67,7 +68,10 @@ const AiQuickReviewBody: React.FC<{
   const [rejectReason, setRejectReason] = useState<string>("");
   const [busy, setBusy] = useState<"approve" | "reject" | "reset" | null>(null);
   const [errMsg, setErrMsg] = useState<string>("");
-  const [isZoomOpen, setIsZoomOpen] = useState<boolean>(false);
+  const navigation = useAiFundNavigation();
+  const zoomScreen = useId();
+  const isZoomOpen = navigation.active === zoomScreen;
+  const setIsZoomOpen = (open: boolean) => navigation.setOpen(zoomScreen, open);
 
   const transferContent = buildTransferContent(row.memberName, monthLabel);
 
