@@ -38,6 +38,7 @@ const AiPackageConfigForm: React.FC<{
   const [renewalDay, setRenewalDay] = useState<string>(
     initialConfig?.renewalDay || "Ngày 25"
   );
+  const [endsAt, setEndsAt] = useState(initialConfig?.endsAt || "");
   const [splitMode, setSplitMode] = useState<AiSplitMode>(
     initialConfig?.splitMode || "EQUAL"
   );
@@ -121,6 +122,7 @@ const AiPackageConfigForm: React.FC<{
         monthlyCost: costNum,
         owner: owner.trim(),
         renewalDay: renewalDay.trim() || "Ngày 25",
+        endsAt: endsAt || undefined,
         splitMode,
         members,
         customAmounts: normalizedCustom,
@@ -206,6 +208,9 @@ const AiPackageConfigForm: React.FC<{
         </div>
       </div>
 
+      <label className="block text-xs font-semibold">Ngày kết thúc gói (tự đặt)
+        <Input type="date" value={endsAt} onChange={e => setEndsAt(e.target.value)} className="mt-2" />
+      </label>
       {/* Phần 2: Cách tính tiền cho thành viên - 2 thẻ đối xứng 50/50 */}
       <div className="space-y-2">
         <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">

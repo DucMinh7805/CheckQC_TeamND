@@ -23,6 +23,7 @@ interface AiCreatePeriodModalProps {
   onOpenChange: (open: boolean) => void;
   users: User[];
   packageConfig: AiPackageConfig | null;
+  periods?: AiBillingPeriod[];
   editingPeriod?: AiBillingPeriod | null;
   onSave: (period: AiBillingPeriod) => Promise<void>;
   onOpenPackageConfig: () => void;
@@ -43,10 +44,12 @@ const getDefaultDates = () => {
 const AiCreatePeriodForm: React.FC<{
   users: User[];
   packageConfig: AiPackageConfig;
+  periods?: AiBillingPeriod[];
   editingPeriod?: AiBillingPeriod | null;
   onClose: () => void;
   onSave: (period: AiBillingPeriod) => Promise<void>;
-}> = ({ users, packageConfig, editingPeriod, onClose, onSave }) => {
+}> = ({ users, packageConfig: defaultsConfig, periods = [], editingPeriod, onClose, onSave }) => {
+  const [packageConfig, setPackageConfig] = useState<AiPackageConfig>(() => editingPeriod ? { ...defaultsConfig, packageName: editingPeriod.defaultPackage, monthlyCost: editingPeriod.packageCost ?? defaultsConfig.monthlyCost, splitMode: editingPeriod.splitMode || defaultsConfig.splitMode, endsAt: editingPeriod.packageEndsAt, renewalDay: editingPeriod.renewalDay || defaultsConfig.renewalDay } : defaultsConfig);
   const defaults = getDefaultDates();
   const [monthLabel, setMonthLabel] = useState<string>(
     editingPeriod?.monthLabel || defaults.monthLabel
@@ -109,11 +112,7 @@ const AiCreatePeriodForm: React.FC<{
     const out: Record<string, number> = {};
     selectedMembers.forEach((m) => {
       if (packageConfig.splitMode === "EQUAL") {
-        out[m] =
-          editingPeriod?.memberAmounts?.[m] !== undefined &&
-          editingPeriod?.splitMode === "CUSTOM"
-            ? Number(editingPeriod.memberAmounts[m]) || 0
-            : equalShareForSelected;
+        out[m] = equalShareForSelected;
       } else {
         out[m] = Math.max(
           0,
@@ -128,7 +127,6 @@ const AiCreatePeriodForm: React.FC<{
     equalShareForSelected,
     memberAmounts,
     pkgBaseAmounts,
-    editingPeriod,
   ]);
 
   const totalPlanned = Object.values(effectiveAmountsMap).reduce((s, v) => s + v, 0);
@@ -150,12 +148,16 @@ const AiCreatePeriodForm: React.FC<{
     try {
       const avgAmount =
         selectedMembers.length > 0 ? Math.round(totalPlanned / selectedMembers.length) : 0;
+      if (!packageConfig.packageName.trim() || packageConfig.monthlyCost <= 0) throw new Error("Nhập tên và giá gói lớn hơn 0.");
       const period: AiBillingPeriod = {
+        ...editingPeriod,
         id: editingPeriod?.id || `PERIOD_${Date.now()}`,
         monthLabel: cleanMonth,
         defaultPackage: packageConfig.packageName || "Gemini Pro",
         defaultAmount: avgAmount,
         packageCost: packageConfig.monthlyCost,
+        packageEndsAt: packageConfig.endsAt,
+        renewalDay: packageConfig.renewalDay,
         splitMode: packageConfig.splitMode,
         dueDate: dueDate || undefined,
         members: selectedMembers,
@@ -187,7 +189,26 @@ const AiCreatePeriodForm: React.FC<{
           </div>
         )}
 
-        {/* Package inheritance summary */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label className="text-xs font-semibold sm:col-span-2">Lấy tên / giá gói từ đợt cũ
+          <select defaultValue="" className="mt-2 w-full rounded-lg border p-2 bg-white dark:bg-slate-900" onChange={e => {
+            const p = periods.find(p => p.id === e.target.value);
+            if (!p) return;
+            setPackageConfig(c => ({...c, packageName: p.defaultPackage, monthlyCost: p.packageCost ?? p.defaultAmount * (p.members?.length || 1), splitMode: p.splitMode || "EQUAL"}));
+            setSelectedMembers(p.members || []); setMemberAmounts(p.memberAmounts || {});
+          }}>
+            <option value="">Chọn đợt để sao chép</option>
+            {periods.filter(p => p.id !== editingPeriod?.id).map(p => <option key={p.id} value={p.id}>{p.monthLabel} — {p.defaultPackage} — {formatVnd(p.packageCost)}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-semibold">Tên gói<Input required value={packageConfig.packageName} onChange={e => setPackageConfig(c => ({...c, packageName:e.target.value}))} /></label>
+        <label className="text-xs font-semibold">Giá gói<Input type="number" required min={1} value={packageConfig.monthlyCost} onChange={e => setPackageConfig(c => ({...c, monthlyCost:Number(e.target.value)}))} /></label>
+        <label className="text-xs font-semibold">Ngày kết thúc gói<Input type="date" value={packageConfig.endsAt || ""} onChange={e => setPackageConfig(c => ({...c, endsAt:e.target.value}))} /></label>
+        <label className="text-xs font-semibold">Ngày gia hạn<Input value={packageConfig.renewalDay} onChange={e => setPackageConfig(c => ({...c, renewalDay:e.target.value}))} /></label>
+        <label className="text-xs font-semibold">Cách chia<select value={packageConfig.splitMode} onChange={e => setPackageConfig(c => ({...c, splitMode:e.target.value as "EQUAL" | "CUSTOM"}))} className="w-full border rounded-lg p-2 bg-white dark:bg-slate-900"><option value="EQUAL">Chia đều</option><option value="CUSTOM">Tự đặt từng người</option></select></label>
+        <p className="text-xs text-slate-500">Gói mua giữa tháng được thu theo kỳ cuối tháng. Giá và thành viên lưu riêng cho từng đợt.</p>
+      </div>
+      {/* Package inheritance summary */}
         <div className="p-3.5 rounded-2xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/80 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div>
             <span className="font-bold text-slate-900 dark:text-white">
@@ -356,6 +377,7 @@ export const AiCreatePeriodModal: React.FC<AiCreatePeriodModalProps> = ({
   users,
   packageConfig,
   editingPeriod,
+  periods,
   onSave,
   onOpenPackageConfig,
 }) => {
@@ -412,6 +434,7 @@ export const AiCreatePeriodModal: React.FC<AiCreatePeriodModalProps> = ({
               users={users}
               packageConfig={packageConfig}
               editingPeriod={editingPeriod}
+              periods={periods}
               onClose={() => onOpenChange(false)}
               onSave={onSave}
             />

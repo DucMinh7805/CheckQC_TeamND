@@ -449,7 +449,7 @@ export function resolvePeriodMemberRows(
       memberName: displayName,
       memberEmail: payment?.member_email || userObj?.email || "",
       role: userObj?.role || "WORKER",
-      packageName: payment?.package_name || userObj?.ai_package || period.defaultPackage || "Gemini Pro",
+      packageName: payment?.package_name || period.defaultPackage || userObj?.ai_package || "Gemini Pro",
       amount: resolvedAmount,
       expectedAmount,
       status,
