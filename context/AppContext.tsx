@@ -455,6 +455,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         value,
       };
       await postAppData(payload);
+      const confirmed = await fetchAppData();
+      if (JSON.stringify(confirmed?.config?.[key]) !== JSON.stringify(value)) {
+        throw new Error("Dữ liệu đọc lại từ Google Sheet chưa khớp. Vui lòng tải lại trước khi thử lưu tiếp.");
+      }
       setAppConfig((prev) => ({ ...prev, [key]: value }));
       return true;
     } catch (e) {
@@ -945,6 +949,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, [appConfig]);
 
   const aiPackageConfig = useMemo<AiPackageConfig | null>(() => {
+    if (Array.isArray(appConfig?.ai_packages)) {
+      return appConfig.ai_packages.find((pkg) => pkg.isActive) || null;
+    }
     if (appConfig && appConfig.ai_package_config && typeof appConfig.ai_package_config === "object") {
       return appConfig.ai_package_config;
     }

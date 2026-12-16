@@ -295,6 +295,7 @@ export interface AiPackageConfig {
 }
 
 export interface AiBillingPeriod {
+  packageId?: string;
   id: string;
   monthLabel: string; // VD: "12/2026" do Leader nhập
   defaultAmount: number;
@@ -347,6 +348,7 @@ export interface AppConfigMap {
   ai_periods?: AiBillingPeriod[];
   ai_bank_settings?: Partial<AiBankSettings>;
   ai_package_config?: AiPackageConfig;
+  ai_packages?: AiPackageConfig[];
   ai_auto_reminder?: AiAutoReminderSchedule;
   [key: string]: unknown;
 }

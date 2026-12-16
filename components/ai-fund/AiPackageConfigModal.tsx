@@ -39,6 +39,7 @@ const AiPackageConfigForm: React.FC<{
     initialConfig?.renewalDay || "Ngày 25"
   );
   const [endsAt, setEndsAt] = useState(initialConfig?.endsAt || "");
+  const [isActive, setIsActive] = useState(initialConfig?.isActive ?? true);
   const [splitMode, setSplitMode] = useState<AiSplitMode>(
     initialConfig?.splitMode || "EQUAL"
   );
@@ -117,7 +118,7 @@ const AiPackageConfigForm: React.FC<{
       });
 
       await onSave({
-        id: initialConfig?.id || "SRC_PRIMARY",
+        id: initialConfig?.id || `SRC_${crypto.randomUUID()}`,
         packageName: packageName.trim(),
         monthlyCost: costNum,
         owner: owner.trim(),
@@ -126,7 +127,7 @@ const AiPackageConfigForm: React.FC<{
         splitMode,
         members,
         customAmounts: normalizedCustom,
-        isActive: true,
+        isActive,
       });
       onClose();
     } catch (err: unknown) {
@@ -211,6 +212,7 @@ const AiPackageConfigForm: React.FC<{
       <label className="block text-xs font-semibold">Ngày kết thúc gói (tự đặt)
         <Input type="date" value={endsAt} onChange={e => setEndsAt(e.target.value)} className="mt-2" />
       </label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isActive} onChange={e => setIsActive(e.target.checked)} />Đang sử dụng (bỏ chọn để ngừng tạo đợt mới cho gói)</label>
       {/* Phần 2: Cách tính tiền cho thành viên - 2 thẻ đối xứng 50/50 */}
       <div className="space-y-2">
         <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
@@ -459,7 +461,7 @@ export const AiPackageConfigModal: React.FC<AiPackageConfigModalProps> = ({
             <div>
               <span className="block">Cấu hình Gói AI &amp; Số tiền đóng</span>
               <span className="block text-xs font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-                Khi lưu sẽ tự động đồng bộ giá &amp; thành viên vào các đợt thu đang mở
+                Cấu hình dùng cho đợt thu mới. Các đợt đã tạo giữ nguyên giá và thành viên.
               </span>
             </div>
           </DialogTitle>

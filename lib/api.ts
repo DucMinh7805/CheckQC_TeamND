@@ -50,7 +50,7 @@ export async function postAppData(payload: Record<string, unknown>, primaryUrl =
     } catch {}
 
     if (res.ok && json) {
-      if (json.status === "error") {
+      if (json.status === "error" || json.success === false) {
         throw new Error(String(json.message || "Máy chủ báo lỗi khi xử lý dữ liệu!"));
       }
       return json;

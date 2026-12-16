@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
         { status: res.ok ? 502 : res.status }
       );
     }
-    if (!res.ok || data.status === "error") {
+    if (!res.ok || data.status === "error" || data.success === false) {
       return NextResponse.json(
         { status: "error", message: String(data.message || `Google API error: ${res.statusText}`) },
         { status: res.ok ? 400 : res.status }

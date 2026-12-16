@@ -23,6 +23,7 @@ interface AiCreatePeriodModalProps {
   onOpenChange: (open: boolean) => void;
   users: User[];
   packageConfig: AiPackageConfig | null;
+  packages?: AiPackageConfig[];
   periods?: AiBillingPeriod[];
   editingPeriod?: AiBillingPeriod | null;
   onSave: (period: AiBillingPeriod) => Promise<void>;
@@ -44,11 +45,13 @@ const getDefaultDates = () => {
 const AiCreatePeriodForm: React.FC<{
   users: User[];
   packageConfig: AiPackageConfig;
+  packages: AiPackageConfig[];
   periods?: AiBillingPeriod[];
   editingPeriod?: AiBillingPeriod | null;
   onClose: () => void;
   onSave: (period: AiBillingPeriod) => Promise<void>;
-}> = ({ users, packageConfig: defaultsConfig, periods = [], editingPeriod, onClose, onSave }) => {
+}> = ({ users, packageConfig: defaultsConfig, packages, periods = [], editingPeriod, onClose, onSave }) => {
+  const [packageId, setPackageId] = useState(editingPeriod ? editingPeriod.packageId : defaultsConfig.id);
   const [packageConfig, setPackageConfig] = useState<AiPackageConfig>(() => editingPeriod ? { ...defaultsConfig, packageName: editingPeriod.defaultPackage, monthlyCost: editingPeriod.packageCost ?? defaultsConfig.monthlyCost, splitMode: editingPeriod.splitMode || defaultsConfig.splitMode, endsAt: editingPeriod.packageEndsAt, renewalDay: editingPeriod.renewalDay || defaultsConfig.renewalDay } : defaultsConfig);
   const defaults = getDefaultDates();
   const [monthLabel, setMonthLabel] = useState<string>(
@@ -152,6 +155,7 @@ const AiCreatePeriodForm: React.FC<{
       const period: AiBillingPeriod = {
         ...editingPeriod,
         id: editingPeriod?.id || `PERIOD_${Date.now()}`,
+        packageId,
         monthLabel: cleanMonth,
         defaultPackage: packageConfig.packageName || "Gemini Pro",
         defaultAmount: avgAmount,
@@ -190,11 +194,25 @@ const AiCreatePeriodForm: React.FC<{
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label className="text-xs font-semibold sm:col-span-2">Chọn gói đã lưu
+          <select aria-label="Chọn gói đã lưu" value={packageId || ""} className="mt-2 w-full rounded-lg border p-2 bg-white dark:bg-slate-900" onChange={e => {
+            const pkg = packages.find(pkg => pkg.id === e.target.value);
+            if (!pkg) return;
+            setPackageId(pkg.id);
+            setPackageConfig(pkg);
+            setSelectedMembers(pkg.members);
+            setMemberAmounts(resolvePackageMemberAmounts(pkg));
+          }}>
+            {!packages.some(pkg => pkg.id === packageId) && <option value={packageId || ""}>Cấu hình riêng của đợt</option>}
+            {packages.filter(pkg => pkg.isActive || pkg.id === packageId).map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.packageName} — {formatVnd(pkg.monthlyCost)}</option>)}
+          </select>
+        </label>
         <label className="text-xs font-semibold sm:col-span-2">Lấy tên / giá gói từ đợt cũ
           <select defaultValue="" className="mt-2 w-full rounded-lg border p-2 bg-white dark:bg-slate-900" onChange={e => {
             const p = periods.find(p => p.id === e.target.value);
             if (!p) return;
-            setPackageConfig(c => ({...c, packageName: p.defaultPackage, monthlyCost: p.packageCost ?? p.defaultAmount * (p.members?.length || 1), splitMode: p.splitMode || "EQUAL"}));
+            setPackageId(p.packageId);
+            setPackageConfig(c => ({...c, packageName: p.defaultPackage, monthlyCost: p.packageCost ?? p.defaultAmount * (p.members?.length || 1), splitMode: p.splitMode || "EQUAL", endsAt: p.packageEndsAt, renewalDay: p.renewalDay || ""}));
             setSelectedMembers(p.members || []); setMemberAmounts(p.memberAmounts || {});
           }}>
             <option value="">Chọn đợt để sao chép</option>
@@ -376,6 +394,7 @@ export const AiCreatePeriodModal: React.FC<AiCreatePeriodModalProps> = ({
   onOpenChange,
   users,
   packageConfig,
+  packages = [],
   editingPeriod,
   periods,
   onSave,
@@ -394,7 +413,7 @@ export const AiCreatePeriodModal: React.FC<AiCreatePeriodModalProps> = ({
         </DialogHeader>
 
         {open &&
-          (!packageConfig ? (
+          (!packageConfig && !editingPeriod ? (
             <div className="p-6 text-center space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-400 flex items-center justify-center mx-auto">
                 <SlidersHorizontal className="w-6 h-6" />
@@ -429,9 +448,10 @@ export const AiCreatePeriodModal: React.FC<AiCreatePeriodModalProps> = ({
             </div>
           ) : (
             <AiCreatePeriodForm
-              key={`${editingPeriod?.id || "new"}-${packageConfig.monthlyCost}-${packageConfig.splitMode}`}
+              key={`${editingPeriod?.id || "new"}-${packageConfig?.id || "snapshot"}`}
               users={users}
-              packageConfig={packageConfig}
+              packageConfig={packageConfig || { id: editingPeriod?.packageId || "", packageName: editingPeriod?.defaultPackage || "", monthlyCost: editingPeriod?.packageCost || 0, owner: "", renewalDay: editingPeriod?.renewalDay || "", splitMode: editingPeriod?.splitMode || "EQUAL", members: editingPeriod?.members || [], customAmounts: editingPeriod?.memberAmounts || {}, isActive: true }}
+              packages={packages}
               editingPeriod={editingPeriod}
               periods={periods}
               onClose={() => onOpenChange(false)}

@@ -270,7 +270,7 @@ export const AiMemberView: React.FC = () => {
             myPaidCount={myPaidCount}
             currentUserName={currentUser?.name || "Thành viên"}
             aiBankSettings={aiBankSettings}
-            renewalDay={aiPackageConfig?.renewalDay}
+            renewalDay={activePeriod?.renewalDay ?? aiPackageConfig?.renewalDay}
             transferContent={transferContent}
             emvPayload={emvPayload}
             qrUrl={qrUrl}
@@ -431,7 +431,7 @@ export const AiMemberView: React.FC = () => {
 
               <AiMemberRightRail
                 activePeriod={activePeriod}
-                renewalDay={aiPackageConfig?.renewalDay}
+                renewalDay={activePeriod?.renewalDay ?? aiPackageConfig?.renewalDay}
                 isPaid={myRow?.status === "PAID"}
                 transferContent={transferContent}
                 copiedField={copiedField}
