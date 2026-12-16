@@ -287,6 +287,7 @@ export interface AiPackageConfig {
   monthlyCost: number;
   owner: string;
   renewalDay: string;
+  endsAt?: string; // Ngày kết thúc gói do Admin đặt
   splitMode: AiSplitMode;
   members: string[];
   customAmounts: Record<string, number>;
@@ -299,6 +300,8 @@ export interface AiBillingPeriod {
   defaultAmount: number;
   defaultPackage: string;
   packageCost?: number;
+  packageEndsAt?: string;
+  renewalDay?: string;
   splitMode?: AiSplitMode;
   dueDate?: string; // YYYY-MM-DD
   members?: string[]; // Danh sách tên thành viên cần đóng đợt này
