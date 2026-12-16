@@ -22,12 +22,9 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Edit3,
   Eye,
   FolderOpen,
   QrCode,
-  SlidersHorizontal,
-  Trash2,
   Unlock,
   UserCheck,
   Users,
@@ -76,12 +73,9 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
   copiedStk,
   onCopyStk,
   onEditPeriod,
-  onDeletePeriod,
   onTogglePeriodStatus,
   onOpenReminder,
   onOpenAutoReminder,
-  onOpenPackageConfig,
-  onOpenBankModal,
   onOpenQrDialog,
 }) => {
   const sampleTransferNote = `[Tên] - Tien AI ${formatTransferMonth(activePeriod?.monthLabel || "12/2026")}`;
@@ -140,28 +134,7 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
                 )}
               </span>
 
-              {activePeriod && (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onEditPeriod(activePeriod)}
-                    title="Sửa đợt thu"
-                    aria-label="Sửa đợt thu"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-[#0284C7] hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeletePeriod(activePeriod)}
-                    title="Xóa đợt thu"
-                    aria-label="Xóa đợt thu"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
+
             </div>
           </div>
 
@@ -207,16 +180,6 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
               </span>
               {aiPackageConfig && <AiStatusBadge status="ACTIVE" />}
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onOpenPackageConfig}
-              className="rounded-xl h-8 px-2.5 text-xs font-semibold border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 whitespace-nowrap"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 mr-1 text-[#0284C7] dark:text-sky-400" />
-              Cấu hình
-            </Button>
           </div>
 
           {aiPackageConfig ? (
@@ -293,14 +256,6 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
               <p className="text-xs text-slate-600 dark:text-slate-300">
                 Thiết lập gói mua để tự chia tiền &amp; chọn nhân sự đóng quỹ.
               </p>
-              <Button
-                type="button"
-                size="sm"
-                onClick={onOpenPackageConfig}
-                className="rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold h-8"
-              >
-                Thiết lập Gói AI
-              </Button>
             </div>
           )}
         </div>
@@ -356,15 +311,6 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
             >
               <Eye className="w-3.5 h-3.5 mr-1" />
               Mở QR
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onOpenBankModal}
-              className="rounded-xl h-8.5 px-2 text-xs font-semibold border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 whitespace-nowrap"
-            >
-              <Edit3 className="w-3.5 h-3.5 mr-1 text-[#0284C7] dark:text-sky-400" />
-              Sửa QR
             </Button>
             <a
               href={AI_DRIVE_FOLDER_URL}

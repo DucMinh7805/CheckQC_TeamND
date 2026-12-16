@@ -8,6 +8,7 @@ import {
   compressImageToBase64,
   computeEqualShare,
   formatVnd,
+  formatDueDateVi,
   normalizeMonthCompareKey,
   normalizeVietQrBankCode,
   resolvePeriodMemberRows,
@@ -681,17 +682,33 @@ export const AiAdminView: React.FC = () => {
       </Dialog>
 
       <Dialog open={isManagementOpen} onOpenChange={setIsManagementOpen}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900">
+        <DialogContent className="w-[calc(100%-1rem)] max-w-3xl max-h-[90dvh] overflow-y-auto bg-white dark:bg-slate-900 p-4 sm:p-6">
           <DialogHeader><DialogTitle>Quản lý gói &amp; đợt thu</DialogTitle></DialogHeader>
-          <p className="text-sm text-slate-500">Chỉnh trên web và lưu về Google Sheet. Mỗi đợt giữ riêng giá và danh sách thành viên đã chốt.</p>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => { setIsManagementOpen(false); setIsPackageModalOpen(true); }}>Cấu hình gói mặc định</Button>
-            <Button variant="outline" onClick={() => { setIsManagementOpen(false); setIsBankModalOpen(true); }}>Tài khoản nhận tiền</Button>
-            <Button variant="outline" onClick={() => { setIsManagementOpen(false); setEditingPeriod(null); setIsPeriodModalOpen(true); }}>Tạo đợt thu</Button>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <Button variant="outline" className="h-11 justify-start" onClick={() => { setIsManagementOpen(false); setIsPackageModalOpen(true); }}>Gói mặc định</Button>
+            <Button variant="outline" className="h-11 justify-start" onClick={() => { setIsManagementOpen(false); setIsBankModalOpen(true); }}>Tài khoản nhận tiền</Button>
+            <Button className="h-11" onClick={() => { setIsManagementOpen(false); setEditingPeriod(null); setIsPeriodModalOpen(true); }}>+ Tạo đợt thu</Button>
           </div>
-          <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th className="p-2">Đợt / Gói</th><th className="p-2">Giá</th><th className="p-2">Hạn chốt / Kết thúc</th><th className="p-2">Thao tác</th></tr></thead><tbody>
-            {aiPeriods.map(p => <tr key={p.id} className="border-t"><td className="p-2">{p.monthLabel}<br />{p.defaultPackage}<br /><span className="text-xs">{p.status === "CLOSED" ? "Đã chốt" : "Đang thu"}</span></td><td className="p-2">{formatVnd(p.packageCost)}</td><td className="p-2">{p.dueDate || "—"}<br />{p.packageEndsAt || "—"}</td><td className="p-2"><div className="flex flex-wrap gap-1"><Button size="sm" variant="outline" onClick={() => { setIsManagementOpen(false); setEditingPeriod(p); setIsPeriodModalOpen(true); }}>Sửa</Button><Button size="sm" variant="outline" onClick={() => void handleTogglePeriodStatus(p)}>{p.status === "CLOSED" ? "Mở lại" : "Chốt"}</Button><Button size="sm" variant="outline" onClick={() => void handleDeletePeriod(p)}>Xóa</Button></div></td></tr>)}
-          </tbody></table>{aiPeriods.length === 0 && <p className="py-4 text-sm">Chưa có đợt thu. Tạo đợt mới để bắt đầu.</p>}</div>
+          <div className="space-y-3">
+            {aiPeriods.map(p => <article key={p.id} className="rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0"><h3 className="font-bold">Đợt {p.monthLabel}</h3><p className="text-sm text-slate-500 break-words">{p.defaultPackage}</p></div>
+                <span className="shrink-0 rounded-full bg-sky-50 dark:bg-sky-950 px-3 py-1 text-xs font-semibold">{p.status === "CLOSED" ? "Đã chốt" : "Đang thu"}</span>
+              </div>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                <div><dt className="text-slate-500">Giá gói</dt><dd className="font-bold tabular-nums whitespace-nowrap">{formatVnd(p.packageCost)}</dd></div>
+                <div><dt className="text-slate-500">Thành viên</dt><dd className="font-semibold">{p.members?.length || 0} người</dd></div>
+                <div><dt className="text-slate-500">Hạn đóng</dt><dd className="font-semibold whitespace-nowrap">{formatDueDateVi(p.dueDate) || "Chưa đặt"}</dd></div>
+                <div><dt className="text-slate-500">Kết thúc gói</dt><dd className="font-semibold whitespace-nowrap">{formatDueDateVi(p.packageEndsAt) || "Chưa đặt"}</dd></div>
+              </dl>
+              <div className="grid grid-cols-3 gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
+                <Button className="h-10" variant="outline" onClick={() => { setIsManagementOpen(false); setEditingPeriod(p); setIsPeriodModalOpen(true); }}>Sửa</Button>
+                <Button className="h-10" variant="outline" onClick={() => void handleTogglePeriodStatus(p)}>{p.status === "CLOSED" ? "Mở lại" : "Chốt"}</Button>
+                <Button className="h-10 text-rose-600" variant="outline" onClick={() => void handleDeletePeriod(p)}>Xóa</Button>
+              </div>
+            </article>)}
+            {aiPeriods.length === 0 && <p className="py-4 text-sm">Chưa có đợt thu. Tạo đợt mới để bắt đầu.</p>}
+          </div>
         </DialogContent>
       </Dialog>
 
