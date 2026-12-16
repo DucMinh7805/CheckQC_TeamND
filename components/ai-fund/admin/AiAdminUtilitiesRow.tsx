@@ -194,7 +194,7 @@ export const AiAdminUtilitiesRow: React.FC<AiAdminUtilitiesRowProps> = ({
             className="h-8 px-3 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 hover:bg-sky-100 text-xs font-semibold text-[#0369A1] dark:text-sky-300 inline-flex items-center gap-1.5 transition cursor-pointer"
           >
             <CalendarCheck2 className="w-3.5 h-3.5" />
-            Lịch nhắc Auto
+            Lịch nhắc một lần
           </button>
           <button
             type="button"

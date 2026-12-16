@@ -19,6 +19,7 @@ import {
 } from "@/lib/ai-fund";
 import { Loader2, QrCode } from "lucide-react";
 import { AiVietQrImage } from "./AiVietQrImage";
+import { clearAiDraft, useAiDraftState } from "@/lib/use-ai-draft";
 
 interface AiBankConfigModalProps {
   open: boolean;
@@ -32,11 +33,12 @@ const AiBankConfigForm: React.FC<{
   onClose: () => void;
   onSave: (settings: AiBankSettings) => Promise<void>;
 }> = ({ initialSettings, onClose, onSave }) => {
-  const [form, setForm] = useState<AiBankSettings>(() => ({
+  const [form, setForm] = useAiDraftState<AiBankSettings>("bank", "settings", () => ({
     ...initialSettings,
     bankCode: normalizeVietQrBankCode(initialSettings.bankCode),
   }));
   const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState("");
 
   const previewEmvPayload = buildEmvVietQrPayload({
     bankCode: form.bankCode,
@@ -57,6 +59,7 @@ const AiBankConfigForm: React.FC<{
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
+    setError("");
     try {
       const normalizedCode = normalizeVietQrBankCode(form.bankCode);
       await onSave({
@@ -68,7 +71,10 @@ const AiBankConfigForm: React.FC<{
           form.portalUrl?.trim() ||
           (typeof window !== "undefined" ? `${window.location.origin}/quy-ai` : ""),
       });
+      clearAiDraft("bank");
       onClose();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Không thể lưu tài khoản nhận tiền.");
     } finally {
       setIsSaving(false);
     }
@@ -81,6 +87,7 @@ const AiBankConfigForm: React.FC<{
   return (
     <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
       <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+        {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
         <div className="space-y-1.5">
           <label htmlFor="qr-bank-preset" className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
             Chọn nhanh ngân hàng / Ví chuẩn VietQR
@@ -199,7 +206,7 @@ const AiBankConfigForm: React.FC<{
       </div>
 
       <div className="shrink-0 flex justify-end gap-2 px-4 sm:px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-[#111827]">
-        <Button type="button" variant="outline" onClick={onClose} className="rounded-xl text-[13px] font-semibold h-9">
+        <Button type="button" variant="outline" onClick={() => { clearAiDraft("bank"); onClose(); }} className="rounded-xl text-[13px] font-semibold h-9">
           Hủy
         </Button>
         <Button

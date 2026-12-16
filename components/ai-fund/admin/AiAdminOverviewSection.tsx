@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { AiAvatar, AiStatusBadge } from "../AiFundShared";
 import { AiDeadlineCalendarCard } from "../AiDeadlineCalendarCard";
+import { isPackageAvailable, todayInVietnam } from "@/lib/ai-dates";
 
 interface AiAdminOverviewSectionProps {
   activePeriod: AiBillingPeriod | null;
@@ -164,7 +165,7 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
               ) : (
                 <>
                   <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                  Chốt đợt
+                  Đóng đợt
                 </>
               )}
             </Button>
@@ -178,7 +179,7 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
               <span className="font-bold text-[14px] text-[#0C4A6E] dark:text-slate-100 truncate">
                 {aiPackageConfig ? `Gói ${aiPackageConfig.packageName}` : "Chưa có Gói AI"}
               </span>
-              {aiPackageConfig && <AiStatusBadge status="ACTIVE" />}
+              {aiPackageConfig && <AiStatusBadge status={isPackageAvailable(aiPackageConfig) ? "ACTIVE" : "UNPAID"} labelOverride={aiPackageConfig.endsAt && aiPackageConfig.endsAt < todayInVietnam() ? "Đã hết hạn" : aiPackageConfig.isActive ? "Đang dùng" : "Ngừng dùng"} />}
             </div>
           </div>
 
@@ -244,9 +245,7 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
                         : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100"
                     }`}
                   >
-                    {autoReminder?.enabled && autoReminder.scheduledDate
-                      ? `Bật (${formatDueDateVi(autoReminder.scheduledDate)})`
-                      : "Chưa đặt lịch"}
+                    {autoReminder?.state === "SENT" ? "Đã nhắc xong" : autoReminder?.state === "ERROR" ? "Có lỗi · xem chi tiết" : autoReminder?.state === "SENDING" ? "Đang xử lý" : autoReminder?.enabled && autoReminder.scheduledDate ? `Một lần · ${formatDueDateVi(autoReminder.scheduledDate)}` : "Chưa đặt lịch"}
                   </button>
                 </div>
               </div>

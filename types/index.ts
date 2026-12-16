@@ -324,6 +324,9 @@ export interface AiBankSettings {
 }
 
 export interface AiAutoReminderSchedule {
+  periodId?: string;
+  scheduleId?: string;
+  state?: 'SCHEDULED' | 'SENDING' | 'SENT' | 'ERROR';
   enabled: boolean;
   scheduledDate: string; // YYYY-MM-DD do Admin chốt cụ thể
   notifyMembers: boolean;
@@ -350,6 +353,7 @@ export interface AppConfigMap {
   ai_package_config?: AiPackageConfig;
   ai_packages?: AiPackageConfig[];
   ai_auto_reminder?: AiAutoReminderSchedule;
+  ai_auto_reminders?: Record<string, AiAutoReminderSchedule>;
   [key: string]: unknown;
 }
 

@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Check, Loader2, MailWarning, Send } from "lucide-react";
 import { AiBankSettings } from "@/types";
 import { ResolvedMemberPaymentRow, buildTransferContent, formatVnd } from "@/lib/ai-fund";
+import { clearAiDraft, useAiDraftState } from "@/lib/use-ai-draft";
 
 interface AiReminderModalProps {
   open: boolean;
@@ -34,10 +35,11 @@ const AiReminderForm: React.FC<{
   onClose: () => void;
   onSendReminders: AiReminderModalProps["onSendReminders"];
 }> = ({ unpaidRows, monthLabel, dueDate, bankSettings, onClose, onSendReminders }) => {
-  const [selectedNames, setSelectedNames] = useState<string[]>(() =>
+  const scope = `manual-reminder:${monthLabel}`;
+  const [selectedNames, setSelectedNames] = useAiDraftState<string[]>(scope, "names", () =>
     unpaidRows.filter((r) => !!r.memberEmail).map((r) => r.memberName)
   );
-  const [customNote, setCustomNote] = useState<string>("");
+  const [customNote, setCustomNote] = useAiDraftState<string>(scope, "note", "");
   const [isSending, setIsSending] = useState<boolean>(false);
   const [errMsg, setErrMsg] = useState<string>("");
 
@@ -57,6 +59,7 @@ const AiReminderForm: React.FC<{
     setErrMsg("");
     try {
       await onSendReminders({ recipients: targets, customNote: customNote.trim() });
+      clearAiDraft(scope);
       onClose();
     } catch (e: unknown) {
       setErrMsg(e instanceof Error ? e.message : "Gửi email nhắc thất bại!");

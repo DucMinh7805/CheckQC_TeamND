@@ -42,6 +42,7 @@ import {
   AppConfigMap,
 } from "@/types";
 import { DEFAULT_AI_BANK_SETTINGS } from "@/lib/ai-fund";
+import { isPackageAvailable } from "@/lib/ai-dates";
 import {
   cleanStr,
   getVal,
@@ -950,7 +951,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const aiPackageConfig = useMemo<AiPackageConfig | null>(() => {
     if (Array.isArray(appConfig?.ai_packages)) {
-      return appConfig.ai_packages.find((pkg) => pkg.isActive) || null;
+      return appConfig.ai_packages.find(pkg => isPackageAvailable(pkg)) || null;
     }
     if (appConfig && appConfig.ai_package_config && typeof appConfig.ai_package_config === "object") {
       return appConfig.ai_package_config;

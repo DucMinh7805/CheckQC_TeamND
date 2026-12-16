@@ -5,10 +5,11 @@ import { useAiFundNavigation } from "@/lib/use-ai-fund-navigation";
 import { useApp } from "@/context/AppContext";
 import { postAppData } from "@/lib/api";
 import { periodHasPayments, resolvePeriodPackage, upsertAiPackage, validatePeriodSave } from "@/lib/ai-billing";
+import { isPackageAvailable, todayInVietnam } from "@/lib/ai-dates";
+import { useAiPackageSync } from "@/lib/use-ai-package-sync";
 import {
   ResolvedMemberPaymentRow,
   compressImageToBase64,
-  computeEqualShare,
   formatVnd,
   formatDueDateVi,
   normalizeMonthCompareKey,
@@ -78,7 +79,8 @@ export const AiAdminView: React.FC = () => {
   const [newPeriodPackage, setNewPeriodPackage] = useState<AiPackageConfig | null>(null);
   const packages = useMemo(() => Array.isArray(appConfig?.ai_packages)
     ? appConfig.ai_packages
-    : aiPackageConfig ? [aiPackageConfig] : [], [appConfig, aiPackageConfig]);
+    : appConfig?.ai_package_config ? [appConfig.ai_package_config] : aiPackageConfig ? [aiPackageConfig] : [], [appConfig, aiPackageConfig]);
+  const packageSync = useAiPackageSync(currentUser?.name || "");
   const openPackage = (pkg: AiPackageConfig | null) => {
     setEditingPackage(pkg);
     setIsPackageModalOpen(true);
@@ -106,11 +108,10 @@ export const AiAdminView: React.FC = () => {
   };
 
   const autoReminder = useMemo<AiAutoReminderSchedule | null>(() => {
-    if (appConfig?.ai_auto_reminder && typeof appConfig.ai_auto_reminder === "object") {
-      return appConfig.ai_auto_reminder;
-    }
+    const periodId = (aiPeriods.find(period => period.id === selectedPeriodId) || aiPeriods[0])?.id;
+    if (periodId && appConfig?.ai_auto_reminders?.[periodId]) return appConfig.ai_auto_reminders[periodId];
     return null;
-  }, [appConfig]);
+  }, [appConfig, aiPeriods, selectedPeriodId]);
 
   const activePeriod = useMemo(() => {
     const found = aiPeriods.find((p) => p.id === selectedPeriodId);
@@ -227,39 +228,9 @@ export const AiAdminView: React.FC = () => {
     const nextPackages = upsertAiPackage(packages, cfg);
     const ok = await saveConfigToServer("ai_packages", nextPackages);
     if (!ok) throw new Error("Không lưu được cấu hình gói AI lên Config.");
-    try {
-      const activePackages = nextPackages.filter((pkg) => pkg.isActive);
-      for (const u of listUsers) {
-        const memberships = activePackages.filter((pkg) => pkg.members.some((name) => name.trim().toLowerCase() === u.name.trim().toLowerCase()));
-        const packageNames = memberships.map((pkg) => pkg.packageName).join(", ");
-        if (Boolean(u.ai_required) === Boolean(memberships.length) && (u.ai_package || "") === packageNames) continue;
-        await postAppData({
-          action: "AI_TOGGLE_USER_FLAG",
-          name: u.name,
-          ai_required: memberships.length > 0,
-          ai_package: packageNames,
-        });
-      }
-      await postAppData({
-      action: "AI_SAVE_SOURCE",
-      id: cfg.id || "SRC_PRIMARY",
-      name: cfg.packageName,
-      owner: cfg.owner,
-      monthly_cost: cfg.monthlyCost,
-      slots: cfg.members.length,
-      renewal_date: cfg.renewalDay,
-      status: cfg.isActive ? "Đang dùng" : "Ngừng dùng",
-      note:
-        (cfg.endsAt ? `Kết thúc: ${cfg.endsAt}. ` : "") + (cfg.splitMode === "EQUAL"
-          ? `Chia đều (${formatVnd(computeEqualShare(cfg.monthlyCost, cfg.members.length))}/người)`
-          : "Admin tự đặt từng người"),
-      });
-    } catch {
-      notify("err", "Đã lưu gói vào Config, nhưng chưa đồng bộ xong Nguồn AI / thành viên. Mở Sửa và lưu lại để thử lại.");
-      return;
-    }
+    const synced = await packageSync.enqueue();
     await loadData();
-    notify("ok", `Đã lưu cấu hình gói ${cfg.packageName} & đồng bộ Google Sheet!`);
+    notify(synced ? "ok" : "err", synced ? `Đã lưu gói ${cfg.packageName} & đồng bộ Google Sheet!` : "Gói đã lưu. Đồng bộ nguồn mua/thành viên đang chờ và sẽ tự thử lại khi có kết nối.");
   };
 
   const handleSaveBankSettings = async (settings: AiBankSettings) => {
@@ -269,6 +240,8 @@ export const AiAdminView: React.FC = () => {
   };
 
   const handleSavePeriod = async (period: AiBillingPeriod) => {
+    const source = packages.find(pkg => pkg.id === period.packageId);
+    if (!aiPeriods.some(saved => saved.id === period.id) && source && !isPackageAvailable(source)) throw new Error("Gói đã ngừng hoặc hết hạn. Cập nhật gói trước khi tạo đợt mới.");
     validatePeriodSave(period, aiPeriods, aiFund.payments);
     const existsIdx = aiPeriods.findIndex((p) => p.id === period.id);
     const nextPeriods =
@@ -289,7 +262,7 @@ export const AiAdminView: React.FC = () => {
       ok ? "ok" : "err",
       ok
         ? nextStatus === "CLOSED"
-          ? `Đã chốt đợt Tháng ${period.monthLabel}.`
+          ? `Đã đóng đợt ${period.monthLabel}; lịch sử được giữ nguyên.`
           : `Đã mở lại đợt Tháng ${period.monthLabel}.`
         : "Không thể cập nhật trạng thái đợt!"
     );
@@ -310,11 +283,8 @@ export const AiAdminView: React.FC = () => {
   };
 
   const handleSaveAutoReminder = async (nextSchedule: AiAutoReminderSchedule) => {
-    const ok = await saveConfigToServer("ai_auto_reminder", nextSchedule);
-    if (!ok) throw new Error("Không lưu được lịch nhắc tự động lên Config.");
-    try {
-      await postAppData({ action: "AI_SETUP_REMINDER_TRIGGER" });
-    } catch {}
+    if (!activePeriod) throw new Error("Chọn đợt thu trước khi đặt lịch.");
+    await postAppData({ action: "AI_SAVE_REMINDER_SCHEDULE", period_id: activePeriod.id, schedule: nextSchedule });
     await loadData();
     notify(
       "ok",
@@ -325,7 +295,8 @@ export const AiAdminView: React.FC = () => {
   };
 
   const handleRunAutoReminderNow = async () => {
-    const res = await postAppData({ action: "AI_RUN_AUTO_REMINDER_CHECK", force: true });
+    if (!activePeriod) return;
+    const res = await postAppData({ action: "AI_RUN_AUTO_REMINDER_CHECK", period_id: activePeriod.id });
     await loadData();
     notify("ok", res?.message || "Đã chạy kiểm tra và gửi nhắc theo lịch tự động!");
   };
@@ -504,6 +475,7 @@ export const AiAdminView: React.FC = () => {
       )}
 
       <main className="max-w-[1780px] mx-auto px-2.5 sm:px-6 lg:px-8 pt-3.5 sm:pt-5 space-y-5">
+        {packageSync.pending && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Gói đã lưu; đồng bộ nguồn mua/thành viên đang chờ. Hệ thống tự thử lại khi có mạng. <button type="button" onClick={() => void packageSync.retry()} className="font-semibold underline">Thử lại ngay</button></div>}
         <div className="flex justify-end"><Button variant="outline" onClick={() => setIsManagementOpen(true)}>Quản lý gói &amp; đợt thu</Button></div>
         {(counts.pending > 0 ||
           (myAdminRow && myAdminRow.status !== "PAID" && activePeriod?.status !== "CLOSED")) && (
@@ -708,6 +680,7 @@ export const AiAdminView: React.FC = () => {
       <Dialog open={isManagementOpen} onOpenChange={setIsManagementOpen}>
         <DialogContent className="w-[calc(100%-1rem)] max-w-3xl max-h-[90dvh] overflow-y-auto bg-white dark:bg-slate-900 p-4 sm:p-6">
           <DialogHeader><DialogTitle>Quản lý gói &amp; đợt thu</DialogTitle></DialogHeader>
+          <p className="text-xs text-slate-500">Đóng đợt sẽ dừng nhận bill mới từ thành viên và dừng nhắc tự động cho đợt đó. Lịch sử và khoản chưa đóng được giữ; Admin có thể duyệt bill cũ hoặc mở lại đợt.</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <Button variant="outline" className="h-11 justify-start" onClick={() => openPackage(null)}>+ Thêm gói AI</Button>
             <Button variant="outline" className="h-11 justify-start" onClick={() => { setIsBankModalOpen(true); }}>Tài khoản nhận tiền</Button>
@@ -716,9 +689,9 @@ export const AiAdminView: React.FC = () => {
           <section className="space-y-3" aria-label="Danh mục gói AI">
             <h3 className="font-bold">Gói AI ({packages.length})</h3>
             {packages.map(pkg => <article key={pkg.id} className="rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h4 className="font-bold break-words">{pkg.packageName}</h4><p className="text-sm text-slate-500">{pkg.isActive ? "Đang sử dụng" : "Ngừng dùng"} · {pkg.members.length} thành viên</p></div><span className="font-bold whitespace-nowrap">{formatVnd(pkg.monthlyCost)}</span></div>
+              <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h4 className="font-bold break-words">{pkg.packageName}</h4><p className="text-sm text-slate-500">{pkg.endsAt && pkg.endsAt < todayInVietnam() ? "Đã hết hạn" : pkg.isActive ? "Đang sử dụng" : "Ngừng dùng"} · {pkg.members.length} thành viên</p></div><span className="font-bold whitespace-nowrap">{formatVnd(pkg.monthlyCost)}</span></div>
               <p className="text-sm">Gia hạn: {pkg.renewalDay || "Chưa đặt"} · Kết thúc: {formatDueDateVi(pkg.endsAt) || "Chưa đặt"}</p>
-              <div className="grid grid-cols-2 gap-2"><Button variant="outline" className="h-10" onClick={() => openPackage(pkg)}>Sửa gói</Button><Button className="h-10" disabled={!pkg.isActive} onClick={() => { setNewPeriodPackage(pkg); setEditingPeriod(null); setIsPeriodModalOpen(true); }}>Tạo đợt từ gói</Button></div>
+              <div className="grid grid-cols-2 gap-2"><Button variant="outline" className="h-10" onClick={() => openPackage(pkg)}>Sửa gói</Button><Button className="h-10" disabled={!isPackageAvailable(pkg)} onClick={() => { setNewPeriodPackage(pkg); setEditingPeriod(null); setIsPeriodModalOpen(true); }}>Tạo đợt từ gói</Button></div>
             </article>)}
             {!packages.length && <p className="text-sm text-slate-500">Thêm gói đầu tiên để chọn khi tạo đợt thu.</p>}
           </section>
@@ -727,7 +700,7 @@ export const AiAdminView: React.FC = () => {
             {aiPeriods.map(p => <article key={p.id} className="rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0"><h3 className="font-bold">Đợt {p.monthLabel}</h3><p className="text-sm text-slate-500 break-words">{p.defaultPackage}</p></div>
-                <span className="shrink-0 rounded-full bg-sky-50 dark:bg-sky-950 px-3 py-1 text-xs font-semibold">{p.status === "CLOSED" ? "Đã chốt" : "Đang thu"}</span>
+                <span className="shrink-0 rounded-full bg-sky-50 dark:bg-sky-950 px-3 py-1 text-xs font-semibold">{p.status === "CLOSED" ? "Đã đóng đợt" : "Đang thu"}</span>
               </div>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                 <div><dt className="text-slate-500">Giá gói</dt><dd className="font-bold tabular-nums whitespace-nowrap">{formatVnd(p.packageCost)}</dd></div>
@@ -737,7 +710,7 @@ export const AiAdminView: React.FC = () => {
               </dl>
               <div className="grid grid-cols-3 gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
                 <Button className="h-10" variant="outline" onClick={() => { setEditingPeriod(p); setIsPeriodModalOpen(true); }}>Sửa</Button>
-                <Button className="h-10" variant="outline" onClick={() => void handleTogglePeriodStatus(p)}>{p.status === "CLOSED" ? "Mở lại" : "Chốt"}</Button>
+                <Button className="h-10" variant="outline" title="Dừng nhận bill mới, giữ lịch sử và có thể mở lại" onClick={() => void handleTogglePeriodStatus(p)}>{p.status === "CLOSED" ? "Mở lại" : "Đóng đợt"}</Button>
                 <Button className="h-10 text-rose-600" variant="outline" disabled={periodHasPayments(p, aiFund.payments)} title={periodHasPayments(p, aiFund.payments) ? "Đã có giao dịch; hãy chốt đợt để giữ lịch sử" : undefined} onClick={() => void handleDeletePeriod(p)}>Xóa</Button>
               </div>
             </article>)}

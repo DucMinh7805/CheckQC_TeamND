@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:ai": "node tests/ai-billing.cjs"
+    "test:ai": "node tests/ai-billing.cjs && node tests/gas-ai-billing.cjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

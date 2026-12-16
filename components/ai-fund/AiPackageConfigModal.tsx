@@ -13,6 +13,9 @@ import { AiPackageConfig, AiSplitMode, User } from "@/types";
 import { computeEqualShare, formatVnd } from "@/lib/ai-fund";
 import { Check, Loader2, SlidersHorizontal } from "lucide-react";
 import { AiRoleBadge } from "./AiFundShared";
+import { AiRenewalDaySelect } from "./AiRenewalDaySelect";
+import { parseRenewalDay } from "@/lib/ai-dates";
+import { clearAiDraft, useAiDraftState } from "@/lib/use-ai-draft";
 
 interface AiPackageConfigModalProps {
   open: boolean;
@@ -28,28 +31,29 @@ const AiPackageConfigForm: React.FC<{
   onClose: () => void;
   onSave: (config: AiPackageConfig) => Promise<void>;
 }> = ({ users, initialConfig, onClose, onSave }) => {
-  const [packageName, setPackageName] = useState<string>(
+  const draftScope = `package:${initialConfig?.id || "new"}`;
+  const [packageName, setPackageName] = useAiDraftState<string>(draftScope, "name",
     initialConfig?.packageName || "Gemini Pro"
   );
-  const [monthlyCost, setMonthlyCost] = useState<string>(
+  const [monthlyCost, setMonthlyCost] = useAiDraftState<string>(draftScope, "cost",
     initialConfig?.monthlyCost ? String(initialConfig.monthlyCost) : ""
   );
-  const [owner, setOwner] = useState<string>(initialConfig?.owner || "");
-  const [renewalDay, setRenewalDay] = useState<string>(
+  const [owner, setOwner] = useAiDraftState<string>(draftScope, "owner", initialConfig?.owner || "");
+  const [renewalDay, setRenewalDay] = useAiDraftState<string>(draftScope, "renewal",
     initialConfig?.renewalDay || "Ngày 25"
   );
-  const [endsAt, setEndsAt] = useState(initialConfig?.endsAt || "");
-  const [isActive, setIsActive] = useState(initialConfig?.isActive ?? true);
-  const [splitMode, setSplitMode] = useState<AiSplitMode>(
+  const [endsAt, setEndsAt] = useAiDraftState(draftScope, "endsAt", initialConfig?.endsAt || "");
+  const [isActive, setIsActive] = useAiDraftState(draftScope, "active", initialConfig?.isActive ?? true);
+  const [splitMode, setSplitMode] = useAiDraftState<AiSplitMode>(draftScope, "split",
     initialConfig?.splitMode || "EQUAL"
   );
-  const [members, setMembers] = useState<string[]>(() => {
+  const [members, setMembers] = useAiDraftState<string[]>(draftScope, "members", () => {
     if (initialConfig?.members && initialConfig.members.length > 0) {
       return initialConfig.members;
     }
     return users.filter((u) => u.ai_required).map((u) => u.name);
   });
-  const [customAmounts, setCustomAmounts] = useState<Record<string, number>>(
+  const [customAmounts, setCustomAmounts] = useAiDraftState<Record<string, number>>(draftScope, "amounts",
     () => initialConfig?.customAmounts || {}
   );
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -97,6 +101,7 @@ const AiPackageConfigForm: React.FC<{
       setErrMsg("Vui lòng nhập tên gói AI!");
       return;
     }
+    if (!parseRenewalDay(renewalDay)) { setErrMsg("Chọn ngày gia hạn từ 1 đến 31."); return; }
     if (costNum <= 0) {
       setErrMsg("Vui lòng nhập giá mua gói / tháng lớn hơn 0!");
       return;
@@ -129,6 +134,7 @@ const AiPackageConfigForm: React.FC<{
         customAmounts: normalizedCustom,
         isActive,
       });
+      clearAiDraft(draftScope);
       onClose();
     } catch (err: unknown) {
       setErrMsg(err instanceof Error ? err.message : "Không thể lưu cấu hình gói AI!");
@@ -199,12 +205,10 @@ const AiPackageConfigForm: React.FC<{
           <label htmlFor="pkg-renewal" className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
             Ngày gia hạn hàng tháng
           </label>
-          <Input
+          <AiRenewalDaySelect
             id="pkg-renewal"
             value={renewalDay}
-            onChange={(e) => setRenewalDay(e.target.value)}
-            placeholder="VD: Ngày 25"
-            className="rounded-xl h-10 text-[13px] font-semibold bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700"
+            onChange={setRenewalDay}
           />
         </div>
       </div>
@@ -213,6 +217,7 @@ const AiPackageConfigForm: React.FC<{
         <Input type="date" value={endsAt} onChange={e => setEndsAt(e.target.value)} className="mt-2" />
       </label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isActive} onChange={e => setIsActive(e.target.checked)} />Đang sử dụng (bỏ chọn để ngừng tạo đợt mới cho gói)</label>
+      <p className="text-xs text-slate-500">Gói tự ngừng tạo đợt mới sau ngày kết thúc (giờ Việt Nam). Các đợt và bill đã có vẫn được giữ.</p>
       {/* Phần 2: Cách tính tiền cho thành viên - 2 thẻ đối xứng 50/50 */}
       <div className="space-y-2">
         <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
@@ -424,7 +429,7 @@ const AiPackageConfigForm: React.FC<{
           <Button
             type="button"
             variant="outline"
-            onClick={onClose}
+            onClick={() => { clearAiDraft(draftScope); onClose(); }}
             className="rounded-xl font-semibold text-[13px] h-9 px-4"
           >
             Hủy
@@ -461,7 +466,7 @@ export const AiPackageConfigModal: React.FC<AiPackageConfigModalProps> = ({
             <div>
               <span className="block">Cấu hình Gói AI &amp; Số tiền đóng</span>
               <span className="block text-xs font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-                Cấu hình dùng cho đợt thu mới. Các đợt đã tạo giữ nguyên giá và thành viên.
+                Đợt đã tạo giữ nguyên giá và thành viên. Quay lại giữ bản nhập; Hủy bỏ bản nhập.
               </span>
             </div>
           </DialogTitle>

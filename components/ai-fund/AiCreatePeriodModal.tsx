@@ -11,6 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CalendarPlus, Check, Loader2, SlidersHorizontal, Users } from "lucide-react";
 import { AiBillingPeriod, AiPackageConfig, User } from "@/types";
+import { AiRenewalDaySelect } from "./AiRenewalDaySelect";
+import { isPackageAvailable, parseRenewalDay } from "@/lib/ai-dates";
+import { clearAiDraft, useAiDraftState } from "@/lib/use-ai-draft";
 import {
   buildTransferContent,
   computeEqualShare,
@@ -51,23 +54,24 @@ const AiCreatePeriodForm: React.FC<{
   onClose: () => void;
   onSave: (period: AiBillingPeriod) => Promise<void>;
 }> = ({ users, packageConfig: defaultsConfig, packages, periods = [], editingPeriod, onClose, onSave }) => {
-  const [packageId, setPackageId] = useState(editingPeriod ? editingPeriod.packageId : defaultsConfig.id);
-  const [packageConfig, setPackageConfig] = useState<AiPackageConfig>(() => editingPeriod ? { ...defaultsConfig, packageName: editingPeriod.defaultPackage, monthlyCost: editingPeriod.packageCost ?? defaultsConfig.monthlyCost, splitMode: editingPeriod.splitMode || defaultsConfig.splitMode, endsAt: editingPeriod.packageEndsAt, renewalDay: editingPeriod.renewalDay || defaultsConfig.renewalDay } : defaultsConfig);
+  const draftScope = `period:${editingPeriod?.id || `new:${defaultsConfig.id}`}`;
+  const [packageId, setPackageId] = useAiDraftState(draftScope, "packageId", editingPeriod ? editingPeriod.packageId : defaultsConfig.id);
+  const [packageConfig, setPackageConfig] = useAiDraftState<AiPackageConfig>(draftScope, "config", () => editingPeriod ? { ...defaultsConfig, packageName: editingPeriod.defaultPackage, monthlyCost: editingPeriod.packageCost ?? defaultsConfig.monthlyCost, splitMode: editingPeriod.splitMode || defaultsConfig.splitMode, endsAt: editingPeriod.packageEndsAt, renewalDay: editingPeriod.renewalDay || defaultsConfig.renewalDay } : defaultsConfig);
   const defaults = getDefaultDates();
-  const [monthLabel, setMonthLabel] = useState<string>(
+  const [monthLabel, setMonthLabel] = useAiDraftState<string>(draftScope, "label",
     editingPeriod?.monthLabel || defaults.monthLabel
   );
-  const [dueDate, setDueDate] = useState<string>(
+  const [dueDate, setDueDate] = useAiDraftState<string>(draftScope, "due",
     editingPeriod?.dueDate || (editingPeriod ? "" : defaults.dueDate)
   );
-  const [note, setNote] = useState<string>(editingPeriod?.note || "");
+  const [note, setNote] = useAiDraftState<string>(draftScope, "note", editingPeriod?.note || "");
 
   const pkgBaseAmounts = useMemo(
     () => resolvePackageMemberAmounts(packageConfig),
     [packageConfig]
   );
 
-  const [selectedMembers, setSelectedMembers] = useState<string[]>(() => {
+  const [selectedMembers, setSelectedMembers] = useAiDraftState<string[]>(draftScope, "members", () => {
     if (editingPeriod?.members && editingPeriod.members.length > 0) {
       return editingPeriod.members;
     }
@@ -77,7 +81,7 @@ const AiCreatePeriodForm: React.FC<{
     return users.filter((u) => u.ai_required).map((u) => u.name);
   });
 
-  const [memberAmounts, setMemberAmounts] = useState<Record<string, number>>(() => {
+  const [memberAmounts, setMemberAmounts] = useAiDraftState<Record<string, number>>(draftScope, "amounts", () => {
     if (editingPeriod?.memberAmounts && Object.keys(editingPeriod.memberAmounts).length > 0) {
       return editingPeriod.memberAmounts;
     }
@@ -149,6 +153,7 @@ const AiCreatePeriodForm: React.FC<{
     setIsSaving(true);
     setErrMsg("");
     try {
+      if (!parseRenewalDay(packageConfig.renewalDay)) throw new Error("Chọn ngày gia hạn từ 1 đến 31.");
       const avgAmount =
         selectedMembers.length > 0 ? Math.round(totalPlanned / selectedMembers.length) : 0;
       if (!packageConfig.packageName.trim() || packageConfig.monthlyCost <= 0) throw new Error("Nhập tên và giá gói lớn hơn 0.");
@@ -171,6 +176,7 @@ const AiCreatePeriodForm: React.FC<{
         note: note.trim(),
       };
       await onSave(period);
+      clearAiDraft(draftScope);
       onClose();
     } catch (err: unknown) {
       setErrMsg(err instanceof Error ? err.message : "Không thể lưu đợt thu!");
@@ -204,7 +210,7 @@ const AiCreatePeriodForm: React.FC<{
             setMemberAmounts(resolvePackageMemberAmounts(pkg));
           }}>
             {!packages.some(pkg => pkg.id === packageId) && <option value={packageId || ""}>Cấu hình riêng của đợt</option>}
-            {packages.filter(pkg => pkg.isActive || pkg.id === packageId).map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.packageName} — {formatVnd(pkg.monthlyCost)}</option>)}
+            {packages.filter(pkg => isPackageAvailable(pkg) || pkg.id === packageId).map(pkg => <option key={pkg.id} value={pkg.id} disabled={!isPackageAvailable(pkg) && pkg.id !== editingPeriod?.packageId}>{pkg.packageName} — {formatVnd(pkg.monthlyCost)}{!isPackageAvailable(pkg) ? " (Đã ngừng/hết hạn)" : ""}</option>)}
           </select>
         </label>
         <label className="text-xs font-semibold sm:col-span-2">Lấy tên / giá gói từ đợt cũ
@@ -222,9 +228,9 @@ const AiCreatePeriodForm: React.FC<{
         <label className="text-xs font-semibold">Tên gói<Input required value={packageConfig.packageName} onChange={e => setPackageConfig(c => ({...c, packageName:e.target.value}))} /></label>
         <label className="text-xs font-semibold">Giá gói<Input type="number" required min={1} value={packageConfig.monthlyCost} onChange={e => setPackageConfig(c => ({...c, monthlyCost:Number(e.target.value)}))} /></label>
         <label className="text-xs font-semibold">Ngày kết thúc gói<Input type="date" value={packageConfig.endsAt || ""} onChange={e => setPackageConfig(c => ({...c, endsAt:e.target.value}))} /></label>
-        <label className="text-xs font-semibold">Ngày gia hạn<Input value={packageConfig.renewalDay} onChange={e => setPackageConfig(c => ({...c, renewalDay:e.target.value}))} /></label>
+        <label className="text-xs font-semibold">Ngày gia hạn<AiRenewalDaySelect value={packageConfig.renewalDay} onChange={renewalDay => setPackageConfig(c => ({...c, renewalDay}))} /></label>
         <label className="text-xs font-semibold">Cách chia<select value={packageConfig.splitMode} onChange={e => setPackageConfig(c => ({...c, splitMode:e.target.value as "EQUAL" | "CUSTOM"}))} className="w-full border rounded-lg p-2 bg-white dark:bg-slate-900"><option value="EQUAL">Chia đều</option><option value="CUSTOM">Tự đặt từng người</option></select></label>
-        <p className="text-xs text-slate-500">Gói mua giữa tháng được thu theo kỳ cuối tháng. Giá và thành viên lưu riêng cho từng đợt.</p>
+        <p className="text-xs text-slate-500">Giá và thành viên lưu riêng cho từng đợt. Quay lại giữ bản nhập; Hủy bỏ bản nhập.</p>
       </div>
       {/* Package inheritance summary */}
         <div className="p-3.5 rounded-2xl bg-[#F8FAFC] dark:bg-[#172033] border border-slate-200/80 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -373,7 +379,7 @@ const AiCreatePeriodForm: React.FC<{
       </div>
 
       <div className="shrink-0 flex justify-end gap-2 px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-[#111827]">
-        <Button type="button" variant="outline" onClick={onClose} className="rounded-xl font-semibold text-xs h-9">
+        <Button type="button" variant="outline" onClick={() => { clearAiDraft(draftScope); onClose(); }} className="rounded-xl font-semibold text-xs h-9">
           Hủy
         </Button>
         <Button
