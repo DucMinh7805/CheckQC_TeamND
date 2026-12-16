@@ -2,6 +2,7 @@
 
 import React, { useSyncExternalStore } from "react";
 import { useApp } from "@/context/AppContext";
+import { AiFundNavigationProvider } from "@/lib/use-ai-fund-navigation";
 import { AuthScreen } from "@/components/AuthScreen";
 import { AiAdminView } from "@/components/ai-fund/AiAdminView";
 import { AiMemberView } from "@/components/ai-fund/AiMemberView";
@@ -31,5 +32,5 @@ export default function QuyAiPage() {
   const effectiveRole = impersonatedRole || currentUser.role;
   const isAdmin = String(effectiveRole).toUpperCase() === "ADMIN";
 
-  return isAdmin ? <AiAdminView /> : <AiMemberView />;
+  return <AiFundNavigationProvider>{isAdmin ? <AiAdminView /> : <AiMemberView />}</AiFundNavigationProvider>;
 }
