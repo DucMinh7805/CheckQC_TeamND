@@ -36,6 +36,7 @@ import { AiBankConfigModal } from "./AiBankConfigModal";
 import { AiCreatePeriodModal } from "./AiCreatePeriodModal";
 import { AiReminderModal } from "./AiReminderModal";
 import { AiAutoReminderModal } from "./AiAutoReminderModal";
+import { AiDeadlineCalendarCard } from "./AiDeadlineCalendarCard";
 import { AiQuickReviewPanel } from "./AiQuickReviewPanel";
 import { AiAdminOverviewSection } from "./admin/AiAdminOverviewSection";
 import { AiAdminMemberTable, AiMemberStatusFilter } from "./admin/AiAdminMemberTable";
@@ -619,7 +620,9 @@ export const AiAdminView: React.FC = () => {
               )}
             </div>
 
-            <aside className="hidden xl:flex flex-col">
+            <aside className="flex flex-col gap-4">
+              <AiDeadlineCalendarCard isAdmin compact monthLabel={activePeriod?.monthLabel || ""} dueDate={activePeriod?.dueDate} renewalDay={activePackage?.renewalDay} scheduledRemindDate={autoReminder?.scheduledDate} autoReminderEnabled={Boolean(autoReminder?.enabled && autoReminder.state === "SCHEDULED")} isPeriodClosed={activePeriod?.status === "CLOSED"} unpaidCount={counts.unpaid} onEditDeadline={activePeriod ? () => { setEditingPeriod(activePeriod); setIsPeriodModalOpen(true); } : undefined} onScheduleAutoRemind={() => setIsAutoReminderOpen(true)} />
+              <div className="hidden xl:block">
               <AiQuickReviewPanel
                 row={selectedRow}
                 monthLabel={activePeriod?.monthLabel || ""}
@@ -628,6 +631,7 @@ export const AiAdminView: React.FC = () => {
                 onReject={handleRejectPayment}
                 onResetToUnpaid={handleResetPayment}
               />
+              </div>
             </aside>
           </div>
         </section>
@@ -689,7 +693,7 @@ export const AiAdminView: React.FC = () => {
           <section className="space-y-3" aria-label="Danh mục gói AI">
             <h3 className="font-bold">Gói AI ({packages.length})</h3>
             {packages.map(pkg => <article key={pkg.id} className="rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h4 className="font-bold break-words">{pkg.packageName}</h4><p className="text-sm text-slate-500">{pkg.endsAt && pkg.endsAt < todayInVietnam() ? "Đã hết hạn" : pkg.isActive ? "Đang sử dụng" : "Ngừng dùng"} · {pkg.members.length} thành viên</p></div><span className="font-bold whitespace-nowrap">{formatVnd(pkg.monthlyCost)}</span></div>
+              <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h4 className="font-bold break-words">{pkg.packageName}</h4><p className="text-sm text-slate-500">{!pkg.isActive ? "Ngừng dùng" : pkg.autoRenew !== false ? "Đang dùng · Tự gia hạn" : pkg.endsAt && pkg.endsAt < todayInVietnam() ? "Đã hết hạn" : "Đang sử dụng"} · {pkg.members.length} thành viên</p></div><span className="font-bold whitespace-nowrap">{formatVnd(pkg.monthlyCost)}</span></div>
               <p className="text-sm">Gia hạn: {pkg.renewalDay || "Chưa đặt"} · Kết thúc: {formatDueDateVi(pkg.endsAt) || "Chưa đặt"}</p>
               <div className="grid grid-cols-2 gap-2"><Button variant="outline" className="h-10" onClick={() => openPackage(pkg)}>Sửa gói</Button><Button className="h-10" disabled={!isPackageAvailable(pkg)} onClick={() => { setNewPeriodPackage(pkg); setEditingPeriod(null); setIsPeriodModalOpen(true); }}>Tạo đợt từ gói</Button></div>
             </article>)}
@@ -763,6 +767,7 @@ export const AiAdminView: React.FC = () => {
         onOpenChange={setIsAutoReminderOpen}
         schedule={autoReminder}
         dueDate={activePeriod?.dueDate}
+        packageEndsAt={activePeriod?.packageEndsAt}
         renewalDay={activePackage?.renewalDay}
         monthLabel={activePeriod?.monthLabel || "12/2026"}
         unpaidCount={counts.unpaid}

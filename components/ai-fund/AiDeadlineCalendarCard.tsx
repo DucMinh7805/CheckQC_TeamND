@@ -3,7 +3,7 @@
 import React, { useRef, useState } from "react";
 import { CalendarClock, ChevronLeft, ChevronRight, BellRing, Edit3 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { calendarMonths, nextRenewalDate, parseIsoDate, periodDueDate, todayInVietnam } from "@/lib/ai-dates";
+import { calendarMonths, nextRenewalDate, offsetIsoDate, parseIsoDate, periodDueDate, todayInVietnam } from "@/lib/ai-dates";
 import { formatDueDateVi } from "@/lib/ai-fund";
 
 interface AiDeadlineCalendarCardProps {
@@ -36,7 +36,8 @@ export function AiDeadlineCalendarCard({ monthLabel, dueDate, renewalDay, schedu
   const today = todayInVietnam();
   const deadline = periodDueDate({ monthLabel, dueDate });
   const baseMonth = (deadline || today).slice(0, 7);
-  const renewal = nextRenewalDate(deadline, renewalDay);
+  const selectedPeriod = aiPeriods.find(period => period.monthLabel === monthLabel);
+  const renewal = nextRenewalDate(offsetIsoDate(selectedPeriod?.packageEndsAt || "", 1) || deadline, renewalDay);
   const visiblePeriods = aiPeriods.filter(period => isAdmin || !period.members?.length || period.members.some(name => name.toLowerCase() === currentUser?.name.toLowerCase()));
   const months = calendarMonths(baseMonth, visiblePeriods);
   const [browsing, setBrowsing] = useState({ base: baseMonth, month: baseMonth });
@@ -57,7 +58,7 @@ export function AiDeadlineCalendarCard({ monthLabel, dueDate, renewalDay, schedu
     visiblePeriods.forEach(period => {
       const due = periodDueDate(period);
       add(due, `Hạn đóng · ${period.monthLabel}`, "due");
-      add(nextRenewalDate(due, period.monthLabel === monthLabel ? renewalDay : period.renewalDay), `Gia hạn · ${period.defaultPackage} (${period.monthLabel})`, "renewal");
+      add(nextRenewalDate(offsetIsoDate(period.packageEndsAt || "", 1) || due, period.monthLabel === monthLabel ? renewalDay : period.renewalDay), `Gia hạn · ${period.defaultPackage} (${period.monthLabel})`, "renewal");
       add(period.packageEndsAt, `Kết thúc gói · ${period.defaultPackage} (${period.monthLabel})`, "end");
     });
     if (!visiblePeriods.some(period => period.monthLabel === monthLabel)) {

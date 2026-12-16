@@ -44,6 +44,7 @@ const AiPackageConfigForm: React.FC<{
   );
   const [endsAt, setEndsAt] = useAiDraftState(draftScope, "endsAt", initialConfig?.endsAt || "");
   const [isActive, setIsActive] = useAiDraftState(draftScope, "active", initialConfig?.isActive ?? true);
+  const [autoRenew, setAutoRenew] = useAiDraftState(draftScope, "autoRenew", initialConfig?.autoRenew ?? true);
   const [splitMode, setSplitMode] = useAiDraftState<AiSplitMode>(draftScope, "split",
     initialConfig?.splitMode || "EQUAL"
   );
@@ -133,6 +134,7 @@ const AiPackageConfigForm: React.FC<{
         members,
         customAmounts: normalizedCustom,
         isActive,
+        autoRenew,
       });
       clearAiDraft(draftScope);
       onClose();
@@ -213,11 +215,11 @@ const AiPackageConfigForm: React.FC<{
         </div>
       </div>
 
-      <label className="block text-xs font-semibold">Ngày kết thúc gói (tự đặt)
+      <label className="block text-xs font-semibold">Ngày kết thúc kỳ hiện tại
         <Input type="date" value={endsAt} onChange={e => setEndsAt(e.target.value)} className="mt-2" />
       </label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isActive} onChange={e => setIsActive(e.target.checked)} />Đang sử dụng (bỏ chọn để ngừng tạo đợt mới cho gói)</label>
-      <p className="text-xs text-slate-500">Gói tự ngừng tạo đợt mới sau ngày kết thúc (giờ Việt Nam). Các đợt và bill đã có vẫn được giữ.</p>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={autoRenew} onChange={e => setAutoRenew(e.target.checked)} className="mt-1" /><span>Tự tạo đợt mới khi đến ngày gia hạn<span className="block text-xs text-slate-500 mt-1">Mặc định bật. Chạy vào buổi sáng theo giờ Việt Nam, độc lập với hạn đóng. Bỏ chọn nếu muốn dừng sau kỳ hiện tại.</span></span></label>
       {/* Phần 2: Cách tính tiền cho thành viên - 2 thẻ đối xứng 50/50 */}
       <div className="space-y-2">
         <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">

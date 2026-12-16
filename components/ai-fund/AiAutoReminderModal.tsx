@@ -15,6 +15,7 @@ interface AiAutoReminderModalProps {
   onOpenChange: (open: boolean) => void;
   schedule?: AiAutoReminderSchedule | null;
   dueDate?: string;
+  packageEndsAt?: string;
   renewalDay?: string;
   monthLabel: string;
   unpaidCount: number;
@@ -31,7 +32,7 @@ export function AiAutoReminderModal(props: AiAutoReminderModalProps) {
   </Dialog>;
 }
 
-function ReminderForm({ schedule, dueDate, renewalDay, monthLabel, unpaidCount, onSaveSchedule, onRunTriggerNow, onOpenChange }: AiAutoReminderModalProps) {
+function ReminderForm({ schedule, dueDate, packageEndsAt, renewalDay, monthLabel, unpaidCount, onSaveSchedule, onRunTriggerNow, onOpenChange }: AiAutoReminderModalProps) {
   const scope = `schedule:${monthLabel}`;
   const [enabled, setEnabled] = useAiDraftState(scope, "enabled", schedule?.enabled ?? true);
   const [scheduledDate, setScheduledDate] = useAiDraftState(scope, "date", schedule?.scheduledDate || offsetIsoDate(dueDate || todayInVietnam(), -3));
@@ -40,7 +41,7 @@ function ReminderForm({ schedule, dueDate, renewalDay, monthLabel, unpaidCount, 
   const [customNote, setCustomNote] = useAiDraftState(scope, "note", schedule?.customNote || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const renewal = nextRenewalDate(dueDate, renewalDay);
+  const renewal = nextRenewalDate(offsetIsoDate(packageEndsAt || "", 1) || dueDate, renewalDay);
   async function save(runNow = false) {
     setError("");
     if (enabled && (!parseIsoDate(scheduledDate) || scheduledDate < todayInVietnam())) { setError("Chọn ngày nhắc từ hôm nay trở đi."); return; }

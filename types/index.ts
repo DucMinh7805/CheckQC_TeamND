@@ -282,6 +282,7 @@ export interface AiFundData {
 export type AiSplitMode = 'EQUAL' | 'CUSTOM';
 
 export interface AiPackageConfig {
+  autoRenew?: boolean;
   id: string;
   packageName: string;
   monthlyCost: number;
@@ -295,6 +296,7 @@ export interface AiPackageConfig {
 }
 
 export interface AiBillingPeriod {
+  renewalDate?: string;
   packageId?: string;
   id: string;
   monthLabel: string; // VD: "12/2026" do Leader nhập

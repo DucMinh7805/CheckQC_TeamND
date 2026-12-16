@@ -11,7 +11,7 @@ function aiSyncPackageCatalogUnlocked() {
   const today = Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd');
   const sheet = ensureAiFundSheet();
   packages.forEach(function(pkg) {
-    const available = pkg.isActive && (!pkg.endsAt || String(pkg.endsAt) >= today);
+    const available = pkg.isActive && (pkg.autoRenew !== false || !pkg.endsAt || String(pkg.endsAt) >= today);
     const result = aiSaveSource(sheet, {
       id: pkg.id, name: pkg.packageName, owner: pkg.owner, monthly_cost: pkg.monthlyCost,
       slots: (pkg.members || []).length, renewal_date: pkg.renewalDay,
@@ -27,7 +27,7 @@ function aiSyncPackageCatalogUnlocked() {
     const values = rows.slice(1).map(function(row) {
       const name = String(row[0] || '').trim().toLowerCase();
       const names = packages.filter(function(pkg) {
-        return pkg.isActive && (!pkg.endsAt || String(pkg.endsAt) >= today) && (pkg.members || []).some(function(member) { return String(member).trim().toLowerCase() === name; });
+        return pkg.isActive && (pkg.autoRenew !== false || !pkg.endsAt || String(pkg.endsAt) >= today) && (pkg.members || []).some(function(member) { return String(member).trim().toLowerCase() === name; });
       }).map(function(pkg) { return pkg.packageName; });
       return [name ? names.join(', ') : row[4] || ''];
     });
@@ -52,8 +52,7 @@ function aiSaveReminderSchedule(payload) {
       if (period.status === 'CLOSED') throw new Error('Đợt đã đóng. Mở lại đợt trước khi đặt lịch.');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date || date < today) throw new Error('Chọn ngày nhắc hợp lệ từ hôm nay trở đi.');
       if (!input.notifyMembers && !input.notifyAdmin) throw new Error('Chọn ít nhất một nhóm nhận nhắc.');
-      const exists = ScriptApp.getProjectTriggers().some(function(trigger) { return trigger.getHandlerFunction() === 'checkAndNotifyUnpaidAiFund'; });
-      if (!exists) ScriptApp.newTrigger('checkAndNotifyUnpaidAiFund').timeBased().atHour(8).everyDays(1).inTimezone('Asia/Ho_Chi_Minh').create();
+      // The owner-installed daily trigger already exists. Web-app calls must not inspect/create triggers.
     }
     const schedules = config.ai_auto_reminders || {};
     const previous = schedules[period.id];
@@ -135,9 +134,11 @@ function aiRunReminderOnce(periodId, force) {
 }
 
 function checkAndNotifyUnpaidAiFund() {
+  let renewed = 0;
+  try { renewed = aiCreateRenewalPeriods().created; } catch (error) { Logger.log('Lỗi tạo đợt gia hạn: ' + error.message); }
   const config = getAppConfig();
   const today = Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd');
-  if (config.ai_package_sync_date !== today) {
+  if (renewed || config.ai_package_sync_date !== today) {
     try {
       aiSyncPackageCatalog();
       const result = saveAppConfig('ai_package_sync_date', today);
@@ -148,4 +149,83 @@ function checkAndNotifyUnpaidAiFund() {
   Object.keys(schedules).forEach(function(periodId) {
     try { aiRunReminderOnce(periodId, false); } catch (error) { Logger.log('Lỗi nhắc một lần: ' + error.message); }
   });
+}
+
+/** Called by the existing daily trigger. Idempotent and independent of payment deadlines. */
+function aiCreateRenewalPeriods() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const config = getAppConfig();
+    const packages = Array.isArray(config.ai_packages) ? config.ai_packages : (config.ai_package_config ? [config.ai_package_config] : []);
+    const periods = config.ai_periods || [];
+    const cursors = Object.assign({}, config.ai_next_renewals || {});
+    const today = Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd');
+    const iso = function(date) { return date.toISOString().slice(0, 10); };
+    const valid = function(value) { return /^\d{4}-\d{2}-\d{2}$/.test(value || '') && !isNaN(new Date(value + 'T00:00:00Z').getTime()); };
+    const monthly = function(year, month, day) { return iso(new Date(Date.UTC(year, month, Math.min(day, new Date(Date.UTC(year, month + 1, 0)).getUTCDate())))); };
+    const nextMonth = function(date, day) { const d = new Date(date + 'T00:00:00Z'); return monthly(d.getUTCFullYear(), d.getUTCMonth() + 1, day); };
+    const nextDay = function(date, offset) { const d = new Date(date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + offset); return iso(d); };
+    let created = 0;
+    let changedPackages = false;
+    packages.forEach(function(pkg) {
+      if (!pkg.isActive || pkg.autoRenew === false || !pkg.members || !pkg.members.length || !(Number(pkg.monthlyCost) > 0)) return;
+      const match = String(pkg.renewalDay || '').trim().match(/^(?:ngày\s*)?(\d{1,2})$/i);
+      const day = match ? Number(match[1]) : 0;
+      if (day < 1 || day > 31) return;
+      const belongs = function(period) { return period.packageId ? period.packageId === pkg.id : period.defaultPackage === pkg.packageName; };
+      const related = periods.filter(belongs);
+      let next = cursors[pkg.id];
+      if (!valid(next)) {
+        const ends = related.map(function(p) { return p.packageEndsAt; }).filter(valid).sort();
+        const end = ends.length ? ends[ends.length - 1] : pkg.endsAt;
+        if (valid(end)) {
+          const after = nextDay(end, 1);
+          const d = new Date(after + 'T00:00:00Z');
+          next = monthly(d.getUTCFullYear(), d.getUTCMonth(), day);
+          if (next < after) next = nextMonth(next, day);
+        } else {
+          const months = related.map(function(p) { const m = String(p.monthLabel).match(/(?:^|\D)(\d{1,2})[/-](\d{4})(?:$|\D)/); return m ? m[2] + '-' + String(Number(m[1])).padStart(2, '0') : ''; }).filter(Boolean).sort();
+          const d = new Date((months.length ? months[months.length - 1] : today.slice(0, 7)) + '-01T00:00:00Z');
+          next = monthly(d.getUTCFullYear(), d.getUTCMonth() + (months.length ? 1 : 0), day);
+          if (!months.length && next < today) next = nextMonth(next, day);
+        }
+      }
+      // Limit catch-up per invocation; the cursor continues next run for very old subscriptions.
+      for (let i = 0; i < 12 && next <= today; i++) {
+        const date = new Date(next + 'T00:00:00Z');
+        const month = date.getUTCMonth() + 1;
+        const year = date.getUTCFullYear();
+        const end = nextDay(nextMonth(next, day), -1);
+        const id = 'AUTO_' + pkg.id + '_' + next;
+        const existing = periods.some(function(p) {
+          if (p.id === id) return true;
+          if (!belongs(p)) return false;
+          if (p.renewalDate) return p.renewalDate === next;
+          const m = String(p.monthLabel).match(/(?:^|\D)(\d{1,2})[/-](\d{4})(?:$|\D)/);
+          return m && Number(m[1]) === month && Number(m[2]) === year;
+        });
+        if (!existing) {
+          const amounts = {};
+          const share = Math.round(Number(pkg.monthlyCost) / pkg.members.length);
+          pkg.members.forEach(function(name) { amounts[name] = pkg.splitMode === 'CUSTOM' && pkg.customAmounts && pkg.customAmounts[name] !== undefined ? Math.max(0, Number(pkg.customAmounts[name]) || 0) : share; });
+          let label = pkg.packageName + ' — ' + month + '/' + year;
+          const base = label;
+          for (let suffix = 2; periods.some(function(p) { return normalizeAiMonthCompare(p.monthLabel) === normalizeAiMonthCompare(label); }); suffix++) label = base + ' (' + suffix + ')';
+          periods.unshift({ id: id, packageId: pkg.id, renewalDate: next, monthLabel: label, defaultPackage: pkg.packageName, packageCost: Number(pkg.monthlyCost), defaultAmount: Math.round(Object.keys(amounts).reduce(function(sum, name) { return sum + amounts[name]; }, 0) / pkg.members.length), members: pkg.members.slice(), memberAmounts: amounts, splitMode: pkg.splitMode || 'EQUAL', renewalDay: pkg.renewalDay, packageEndsAt: end, dueDate: iso(new Date(Date.UTC(year, month, 0))), status: 'OPEN', createdAt: new Date().toISOString(), createdBy: 'Tự động gia hạn', note: 'Tự tạo theo ngày gia hạn; hạn đóng không quyết định việc tạo kỳ mới.' });
+          created++;
+        }
+        if (!pkg.endsAt || pkg.endsAt < end) { pkg.endsAt = end; changedPackages = true; }
+        next = nextMonth(next, day);
+      }
+      cursors[pkg.id] = next;
+    });
+    const save = function(key, value) { const result = saveAppConfig(key, value); if (!result.success) throw new Error(result.message); };
+    // Persist periods first. If a later write fails, deterministic IDs prevent duplicates on retry.
+    if (created) save('ai_periods', periods);
+    if (changedPackages) save(Array.isArray(config.ai_packages) ? 'ai_packages' : 'ai_package_config', Array.isArray(config.ai_packages) ? packages : packages[0]);
+    if (JSON.stringify(cursors) !== JSON.stringify(config.ai_next_renewals || {})) save('ai_next_renewals', cursors);
+    SpreadsheetApp.flush();
+    return { status: 'success', created: created };
+  } finally { lock.releaseLock(); }
 }

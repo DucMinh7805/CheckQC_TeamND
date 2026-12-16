@@ -30,7 +30,6 @@ import {
   Users,
 } from "lucide-react";
 import { AiAvatar, AiStatusBadge } from "../AiFundShared";
-import { AiDeadlineCalendarCard } from "../AiDeadlineCalendarCard";
 import { isPackageAvailable, todayInVietnam } from "@/lib/ai-dates";
 
 interface AiAdminOverviewSectionProps {
@@ -73,7 +72,6 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
   counts,
   copiedStk,
   onCopyStk,
-  onEditPeriod,
   onTogglePeriodStatus,
   onOpenReminder,
   onOpenAutoReminder,
@@ -93,9 +91,9 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
         </h2>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-3 sm:gap-4 items-stretch">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 items-start">
         {/* Card 1: Tiến độ thu Quỹ AI */}
-        <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-[#1E293B] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 flex flex-col justify-between gap-3">
+        <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-[#1E293B] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 flex flex-col gap-3">
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13px] font-bold text-[#0C4A6E] dark:text-slate-200">
@@ -179,12 +177,12 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
               <span className="font-bold text-[14px] text-[#0C4A6E] dark:text-slate-100 truncate">
                 {aiPackageConfig ? `Gói ${aiPackageConfig.packageName}` : "Chưa có Gói AI"}
               </span>
-              {aiPackageConfig && <AiStatusBadge status={isPackageAvailable(aiPackageConfig) ? "ACTIVE" : "UNPAID"} labelOverride={aiPackageConfig.endsAt && aiPackageConfig.endsAt < todayInVietnam() ? "Đã hết hạn" : aiPackageConfig.isActive ? "Đang dùng" : "Ngừng dùng"} />}
+              {aiPackageConfig && <AiStatusBadge status={isPackageAvailable(aiPackageConfig) ? "ACTIVE" : "UNPAID"} labelOverride={!aiPackageConfig.isActive ? "Ngừng dùng" : aiPackageConfig.autoRenew !== false ? "Tự gia hạn" : aiPackageConfig.endsAt && aiPackageConfig.endsAt < todayInVietnam() ? "Đã hết hạn" : "Đang dùng"} />}
             </div>
           </div>
 
           {aiPackageConfig ? (
-            <div className="space-y-3 flex-1 flex flex-col justify-center">
+            <div className="space-y-3 flex flex-col">
               {/* Hero chi phí & mức chia */}
               <div className="px-3.5 py-3 rounded-xl bg-gradient-to-r from-[#F0F9FF] via-[#F8FAFC] to-white dark:from-[#172554]/50 dark:via-[#172033] dark:to-[#172033] border border-sky-200/70 dark:border-slate-700/80 flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -271,7 +269,7 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
             </span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-white/95 dark:bg-[#0F172A]/85 border border-sky-200/80 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-800 text-xs flex-1 flex flex-col justify-evenly">
+          <div className="p-3.5 rounded-xl bg-white/95 dark:bg-[#0F172A]/85 border border-sky-200/80 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-800 text-xs flex flex-col">
             <div className="pb-2 flex items-center justify-between gap-2">
               <span className="text-slate-500 dark:text-slate-400">Số tài khoản</span>
               <button
@@ -302,7 +300,7 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
             <Button
               type="button"
               onClick={onOpenQrDialog}
@@ -323,20 +321,6 @@ export const AiAdminOverviewSection: React.FC<AiAdminOverviewSectionProps> = ({
           </div>
         </div>
 
-        {/* Card 4 (Top-Right): Lịch hẹn thu, gia hạn & Trigger nhắc tự động */}
-        <AiDeadlineCalendarCard
-          isAdmin
-          compact
-          monthLabel={activePeriod?.monthLabel || "12/2026"}
-          dueDate={activePeriod?.dueDate}
-          renewalDay={aiPackageConfig?.renewalDay}
-          scheduledRemindDate={autoReminder?.scheduledDate}
-          autoReminderEnabled={Boolean(autoReminder?.enabled)}
-          isPeriodClosed={activePeriod?.status === "CLOSED"}
-          unpaidCount={counts.unpaid}
-          onEditDeadline={activePeriod ? () => onEditPeriod(activePeriod) : undefined}
-          onScheduleAutoRemind={onOpenAutoReminder}
-        />
       </div>
     </section>
   );

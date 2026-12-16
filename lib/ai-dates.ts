@@ -47,7 +47,7 @@ export function nextRenewalDate(dueDate?: string, renewalDay?: string): string {
 
 export function isPackageAvailable(pkg: AiPackageConfig, today = todayInVietnam()): boolean {
   // A subscription remains usable throughout its final calendar day.
-  return pkg.isActive && (!parseIsoDate(pkg.endsAt) || pkg.endsAt! >= today);
+  return pkg.isActive && (pkg.autoRenew !== false || !parseIsoDate(pkg.endsAt) || pkg.endsAt! >= today);
 }
 
 export function calendarMonths(baseMonth: string, periods: AiBillingPeriod[]): string[] {

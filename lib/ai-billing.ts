@@ -15,6 +15,7 @@ export function resolvePeriodPackage(period: AiBillingPeriod | null, packages: A
     members: period.members ?? source?.members ?? [],
     customAmounts: period.memberAmounts ?? {},
     isActive: source?.isActive ?? true,
+    autoRenew: source?.autoRenew ?? true,
   };
 }
 
